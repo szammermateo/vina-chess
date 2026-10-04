@@ -60,21 +60,6 @@ function slideEmpty(board: Board, from: Square, dirs: Dir[]): Move[] {
   return out;
 }
 
-/** Slide to the first piece in each direction; only enemy pieces are captured, nothing else is a move. */
-function slideCaptureOnly(board: Board, from: Square, piece: Piece, dirs: Dir[]): Move[] {
-  const out: Move[] = [];
-  for (const [df, dr] of dirs) {
-    let f = from.file + df;
-    let r = from.rank + dr;
-    while (inBounds(f, r) && !board[r][f]) {
-      f += df;
-      r += dr;
-    }
-    if (inBounds(f, r) && board[r][f]!.color !== piece.color) out.push(mv(from, f, r, true));
-  }
-  return out;
-}
-
 /** Cannon-style capture: jump exactly one piece (the screen) and capture the first piece beyond it. */
 function jumpCaptures(board: Board, from: Square, piece: Piece, dirs: Dir[]): Move[] {
   const out: Move[] = [];
@@ -157,6 +142,16 @@ const spy: Generator = (board, from, piece) => {
     seen.add(key);
     out.push(mv(from, f, r, !!target));
   };
+  // 1 square in any direction.
+  for (const [df, dr] of ALL) {
+    const f = from.file + df;
+    const r = from.rank + dr;
+    if (!inBounds(f, r)) continue;
+    const target = board[r][f];
+    if (target && target.color === piece.color) continue;
+    seen.add(`${f},${r}`);
+    out.push(mv(from, f, r, !!target));
+  }
   for (const sf of [-1, 1]) {
     tryDest(2 * sf, 0, [[sf, 0]]);
     tryDest(0, 2 * sf, [[0, sf]]);
@@ -169,10 +164,44 @@ const spy: Generator = (board, from, piece) => {
   return out;
 };
 
+/** First piece met walking from `start` (exclusive) in direction `d`, or null. */
+function firstPiece(board: Board, start: Square, d: Dir): Square | null {
+  const [df, dr] = d;
+  let f = start.file + df;
+  let r = start.rank + dr;
+  while (inBounds(f, r) && !board[r][f]) {
+    f += df;
+    r += dr;
+  }
+  return inBounds(f, r) ? { file: f, rank: r } : null;
+}
+
+/**
+ * Musketeer: moves like a rook to empty squares; shoots diagonally. The shot kills the first
+ * enemy on a diagonal and may bounce off that square along any other diagonal (not straight
+ * back) to kill a second enemy. The Musketeer ends on the square of its last kill.
+ */
+const musketeer: Generator = (board, from, piece) => {
+  const out = slideEmpty(board, from, ORTHO);
+  for (const d of DIAG) {
+    const first = firstPiece(board, from, d);
+    if (!first || board[first.rank][first.file]!.color === piece.color) continue;
+    out.push({ from, to: first, capture: first });
+    for (const d2 of DIAG) {
+      if (d2[0] === -d[0] && d2[1] === -d[1]) continue; // no shooting straight back
+      const second = firstPiece(board, first, d2);
+      if (!second || (second.file === from.file && second.rank === from.rank)) continue;
+      if (board[second.rank][second.file]!.color === piece.color) continue;
+      out.push({ from, to: second, capture: first, capture2: second });
+    }
+  }
+  return out;
+};
+
 const GENERATORS: Record<PieceType, Generator> = {
   pikeman,
   elephant: (b, f, p) => offsets(b, f, p, ALL),
-  musketeer: (b, f, p) => [...slideEmpty(b, f, ORTHO), ...slideCaptureOnly(b, f, p, DIAG)],
+  musketeer,
   bowman: (b, f, p) => slide(b, f, p, ORTHO),
   healer: (b, f, p) => slide(b, f, p, ALL),
   spy,
@@ -184,9 +213,43 @@ const GENERATORS: Record<PieceType, Generator> = {
   king: (b, f, p) => offsets(b, f, p, ALL),
 };
 
-/** All legal destinations for the piece on `from`. (No check rules: capturing the King wins.) */
+/** A War Elephant can only be captured from a row behind it (relative to its own side). */
+function captureAllowed(board: Board, victim: Square, origin: Square): boolean {
+  const piece = board[victim.rank][victim.file];
+  if (!piece || piece.type !== 'elephant') return true;
+  return (origin.rank - victim.rank) * pawnDirection(piece.color) < 0;
+}
+
+/** All destinations for the piece on `from`, ignoring check. */
 export function generateMoves(board: Board, from: Square): Move[] {
   const piece = board[from.rank][from.file];
   if (!piece) return [];
-  return GENERATORS[piece.type](board, from, piece);
+  return GENERATORS[piece.type](board, from, piece).filter(
+    (m) =>
+      (!m.capture || captureAllowed(board, m.capture, m.from)) &&
+      (!m.capture2 || captureAllowed(board, m.capture2, m.capture!)),
+  );
+}
+
+/** Whether any piece of `byColor` could capture the piece on `target`. */
+export function isAttacked(board: Board, target: Square, byColor: Color): boolean {
+  for (let rank = 0; rank < SIZE; rank++) {
+    for (let file = 0; file < SIZE; file++) {
+      const p = board[rank][file];
+      if (!p || p.color !== byColor) continue;
+      for (const m of generateMoves(board, { file, rank })) {
+        if (sameSquare(m.capture, target) || sameSquare(m.capture2, target)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function sameSquare(a: Square | undefined | null, b: Square | undefined | null): boolean {
+  return !!a && !!b && a.file === b.file && a.rank === b.rank;
+}
+
+/** King-move distance between two squares. */
+export function distance(a: Square, b: Square): number {
+  return Math.max(Math.abs(a.file - b.file), Math.abs(a.rank - b.rank));
 }

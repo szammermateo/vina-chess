@@ -1,6 +1,10 @@
-import { applyMove, legalMoves, needsPromotion, promotionOptions } from '../game';
+import {
+  SPY_FOLLOW_UP_SECONDS, applyMove, endTurn, findKing, legalMoves, needsPromotion, promotionOptions, revive,
+  revivePlacements,
+} from '../game';
+import { sameSquare } from '../moves';
 import { newGame } from '../setup';
-import { FILES, GameState, Move, PIECE_INFO, PieceType, SIZE, Square } from '../types';
+import { FILES, GameMode, GameState, Move, PIECE_INFO, PieceType, SIZE, Square } from '../types';
 import { createPieceElement } from './pieces';
 
 export function mountGame(root: HTMLElement) {
@@ -8,16 +12,30 @@ export function mountGame(root: HTMLElement) {
   let selected: Square | null = null;
   let moves: Move[] = [];
   let pendingPromotion: Move | null = null;
+  /** Musketeer: first target chosen, waiting for an optional bounce target. */
+  let musketeerFirst: Square | null = null;
+  /** Which fallen piece is being revived (index into pending.candidates). */
+  let reviveIndex: number | null = null;
+  let spyTimer: number | null = null;
+  let spyDeadline = 0;
 
   root.innerHTML = `
     <div class="layout">
       <div class="board-wrap"><div class="board" id="board"></div></div>
       <aside class="side">
         <h1>Vina Chess <small>Cờ Nhân Đức</small></h1>
+        <label class="mode">Game mode
+          <select id="mode">
+            <option value="capture">Capture the King</option>
+            <option value="checkmate">Checkmate</option>
+          </select>
+        </label>
         <div id="status" class="status"></div>
+        <div id="action" class="action hidden"></div>
         <button id="new-game">New Game</button>
         <h2>Captured</h2>
         <div id="captured"></div>
+        <div id="revives" class="revives"></div>
         <h2>Moves</h2>
         <ol id="history" class="history"></ol>
       </aside>
@@ -26,49 +44,120 @@ export function mountGame(root: HTMLElement) {
 
   const boardEl = root.querySelector<HTMLElement>('#board')!;
   const statusEl = root.querySelector<HTMLElement>('#status')!;
+  const actionEl = root.querySelector<HTMLElement>('#action')!;
   const capturedEl = root.querySelector<HTMLElement>('#captured')!;
+  const revivesEl = root.querySelector<HTMLElement>('#revives')!;
   const historyEl = root.querySelector<HTMLElement>('#history')!;
   const promoEl = root.querySelector<HTMLElement>('#promo')!;
+  const modeEl = root.querySelector<HTMLSelectElement>('#mode')!;
 
-  root.querySelector('#new-game')!.addEventListener('click', () => {
-    state = newGame();
+  function clearSelection() {
     selected = null;
     moves = [];
+    musketeerFirst = null;
+  }
+
+  function setState(next: GameState) {
+    state = next;
+    clearSelection();
     pendingPromotion = null;
+    reviveIndex = state.pending?.kind === 'revive' && state.pending.candidates.length === 1 ? 0 : null;
     render();
-  });
+  }
+
+  function restart() {
+    setState(newGame(modeEl.value as GameMode));
+  }
+  root.querySelector('#new-game')!.addEventListener('click', restart);
+  modeEl.addEventListener('change', restart);
 
   function choose(move: Move) {
     if (needsPromotion(state, move)) {
       pendingPromotion = move;
+      render();
     } else {
-      state = applyMove(state, move);
-      selected = null;
-      moves = [];
+      setState(applyMove(state, move));
+    }
+  }
+
+  function onSquareClick(sq: Square) {
+    if (state.result || pendingPromotion) return;
+
+    if (state.pending?.kind === 'revive') {
+      if (reviveIndex !== null && revivePlacements(state, reviveIndex).some((s) => sameSquare(s, sq))) {
+        setState(revive(state, reviveIndex, sq));
+      }
+      return;
+    }
+
+    if (musketeerFirst) {
+      const first = musketeerFirst;
+      if (sameSquare(sq, first)) {
+        return choose(moves.find((m) => !m.capture2 && sameSquare(m.to, first))!);
+      }
+      const double = moves.find((m) => m.capture2 && sameSquare(m.capture, first) && sameSquare(m.to, sq));
+      if (double) return choose(double);
+      musketeerFirst = null;
+    }
+
+    const target = selected && moves.find((m) => !m.capture2 && sameSquare(m.to, sq));
+    if (target) {
+      const hasBounce = moves.some((m) => m.capture2 && sameSquare(m.capture, sq));
+      if (target.capture && hasBounce) {
+        musketeerFirst = sq;
+        render();
+        return;
+      }
+      return choose(target);
+    }
+
+    const piece = state.board[sq.rank][sq.file];
+    if (piece && piece.color === state.turn && !sameSquare(selected, sq)) {
+      selected = sq;
+      moves = legalMoves(state, sq);
+      musketeerFirst = null;
+    } else {
+      clearSelection();
     }
     render();
   }
 
-  function onSquareClick(sq: Square) {
-    if (state.winner || pendingPromotion) return;
-    const target = moves.find((m) => m.to.file === sq.file && m.to.rank === sq.rank);
-    if (selected && target) return choose(target);
-    const piece = state.board[sq.rank][sq.file];
-    if (piece && piece.color === state.turn && !(selected && selected.file === sq.file && selected.rank === sq.rank)) {
-      selected = sq;
-      moves = legalMoves(state, sq);
-    } else {
-      selected = null;
-      moves = [];
+  function cellHighlight(sq: Square): string[] {
+    const classes: string[] = [];
+    if (sameSquare(selected, sq)) classes.push('selected');
+    if (state.pending?.kind === 'revive') {
+      if (reviveIndex !== null && revivePlacements(state, reviveIndex).some((s) => sameSquare(s, sq))) {
+        classes.push('revive');
+      }
+      const fallen = state.pending.candidates.some((l) => sameSquare(l.square, sq));
+      if (fallen) classes.push('fallen');
+      return classes;
     }
-    render();
+    if (musketeerFirst) {
+      if (sameSquare(musketeerFirst, sq)) classes.push('capture', 'first-shot');
+      if (moves.some((m) => m.capture2 && sameSquare(m.capture, musketeerFirst) && sameSquare(m.to, sq))) {
+        classes.push('capture2');
+      }
+      return classes;
+    }
+    const m = moves.find((x) => !x.capture2 && sameSquare(x.to, sq));
+    if (m) classes.push(m.capture ? 'capture' : 'target');
+    if (state.pending?.kind === 'spy' && !selected) {
+      const p = state.board[sq.rank][sq.file];
+      if (p && p.type === 'spy' && p.color === state.turn && !sameSquare(sq, state.pending.moved)) {
+        if (legalMoves(state, sq).length) classes.push('spy-ready');
+      }
+    }
+    return classes;
   }
 
   function renderBoard() {
     boardEl.replaceChildren();
+    const checkedKing = state.inCheck && !state.result ? findKing(state.board, state.turn) : null;
     // Render rank 9 at the top, rank 1 at the bottom.
     for (let rank = SIZE - 1; rank >= 0; rank--) {
       for (let file = 0; file < SIZE; file++) {
+        const sq = { file, rank };
         const cell = document.createElement('div');
         // a1 (file 0, rank 0) is light.
         cell.className = `cell ${(file + rank) % 2 === 0 ? 'light' : 'dark'}`;
@@ -86,20 +175,104 @@ export function mountGame(root: HTMLElement) {
         }
         const piece = state.board[rank][file];
         if (piece) cell.append(createPieceElement(piece.color, piece.type));
-        if (selected && selected.file === file && selected.rank === rank) cell.classList.add('selected');
-        const m = moves.find((x) => x.to.file === file && x.to.rank === rank);
-        if (m) cell.classList.add(m.capture ? 'capture' : 'target');
-        cell.addEventListener('click', () => onSquareClick({ file, rank }));
+        cell.classList.add(...cellHighlight(sq));
+        if (sameSquare(checkedKing, sq)) cell.classList.add('in-check');
+        cell.addEventListener('click', () => onSquareClick(sq));
         boardEl.append(cell);
       }
     }
   }
 
+  function statusText(): string {
+    if (state.result === 'king-captured') return `${cap(state.winner!)} wins – King captured!`;
+    if (state.result === 'checkmate') return `${cap(state.winner!)} wins – Checkmate!`;
+    if (state.result === 'stalemate') return 'Draw – no legal moves';
+    return `${cap(state.turn)} to move${state.inCheck ? ' – Check!' : ''}`;
+  }
+
+  function renderAction() {
+    const pending = state.pending;
+    if (musketeerFirst) {
+      actionEl.className = 'action';
+      actionEl.textContent =
+        'Musketeer shot: click a gold-ringed piece to bounce and kill it too, or click the first target again to stop there.';
+      return;
+    }
+    if (!pending) {
+      actionEl.className = 'action hidden';
+      return;
+    }
+    actionEl.className = 'action';
+    actionEl.replaceChildren();
+    if (pending.kind === 'spy') {
+      const p = document.createElement('p');
+      p.id = 'spy-countdown';
+      actionEl.append(p);
+      updateSpyCountdown();
+      const skip = document.createElement('button');
+      skip.textContent = 'Skip';
+      skip.addEventListener('click', () => setState(endTurn(state)));
+      actionEl.append(skip);
+      return;
+    }
+    const p = document.createElement('p');
+    p.textContent =
+      reviveIndex === null
+        ? 'Healer: choose which fallen piece to revive.'
+        : `Healer: click a green square to revive the ${PIECE_INFO[pending.candidates[reviveIndex].piece.type].name}.`;
+    actionEl.append(p);
+    if (pending.candidates.length > 1) {
+      pending.candidates.forEach((loss, i) => {
+        const b = document.createElement('button');
+        b.className = `revive-choice${i === reviveIndex ? ' active' : ''}`;
+        b.textContent = PIECE_INFO[loss.piece.type].name;
+        b.disabled = revivePlacements(state, i).length === 0;
+        b.addEventListener('click', () => {
+          reviveIndex = i;
+          render();
+        });
+        actionEl.append(b);
+      });
+    }
+    const skip = document.createElement('button');
+    skip.textContent = 'No revive';
+    skip.addEventListener('click', () => setState(endTurn(state)));
+    actionEl.append(skip);
+  }
+
+  function updateSpyCountdown() {
+    const el = document.getElementById('spy-countdown');
+    if (!el) return;
+    const left = Math.max(0, Math.ceil((spyDeadline - Date.now()) / 1000));
+    el.textContent = `Shared Spy move: move your other Spy 1 square – ${left}s left`;
+  }
+
+  function syncSpyTimer() {
+    const active = state.pending?.kind === 'spy' && !state.result;
+    if (active && spyTimer === null) {
+      spyDeadline = Date.now() + SPY_FOLLOW_UP_SECONDS * 1000;
+      spyTimer = window.setInterval(() => {
+        if (Date.now() >= spyDeadline) {
+          stopSpyTimer();
+          setState(endTurn(state));
+        } else {
+          updateSpyCountdown();
+        }
+      }, 200);
+    } else if (!active) {
+      stopSpyTimer();
+    }
+  }
+
+  function stopSpyTimer() {
+    if (spyTimer !== null) window.clearInterval(spyTimer);
+    spyTimer = null;
+  }
+
   function renderSide() {
-    statusEl.textContent = state.winner
-      ? `${cap(state.winner)} wins – King captured!`
-      : `${cap(state.turn)} to move`;
-    statusEl.className = `status ${state.winner ?? state.turn}`;
+    statusEl.textContent = statusText();
+    statusEl.className = `status ${state.result === 'stalemate' ? 'draw' : (state.winner ?? state.turn)}`;
+    modeEl.value = state.mode;
     capturedEl.replaceChildren();
     for (const color of ['red', 'blue'] as const) {
       const row = document.createElement('div');
@@ -114,6 +287,7 @@ export function mountGame(root: HTMLElement) {
       }
       capturedEl.append(row);
     }
+    revivesEl.textContent = `Healer revives left – Red: ${state.revivesLeft.red}, Blue: ${state.revivesLeft.blue}`;
     historyEl.replaceChildren();
     for (const rec of state.history) {
       const li = document.createElement('li');
@@ -134,19 +308,11 @@ export function mountGame(root: HTMLElement) {
     const box = document.createElement('div');
     box.className = 'promo-box';
     box.innerHTML = '<h3>Promote Pike Man</h3>';
-    const options = promotionOptions(state, color);
-    for (const type of options as PieceType[]) {
+    for (const type of promotionOptions(state, color) as PieceType[]) {
       const b = document.createElement('button');
       b.className = 'promo-option';
       b.append(createPieceElement(color, type));
-      b.addEventListener('click', () => {
-        const move = { ...pendingPromotion!, promotion: type };
-        pendingPromotion = null;
-        state = applyMove(state, move);
-        selected = null;
-        moves = [];
-        render();
-      });
+      b.addEventListener('click', () => setState(applyMove(state, { ...pendingPromotion!, promotion: type })));
       box.append(b);
     }
     const cancel = document.createElement('button');
@@ -160,8 +326,10 @@ export function mountGame(root: HTMLElement) {
   }
 
   function render() {
+    syncSpyTimer();
     renderBoard();
     renderSide();
+    renderAction();
     renderPromotion();
   }
 

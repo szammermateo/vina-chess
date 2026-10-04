@@ -1,4 +1,4 @@
-import { Board, Color, GameState, PieceType, SIZE } from './types';
+import { Board, Color, GameMode, GameState, PieceType, SIZE } from './types';
 
 export const BACK_RANK: PieceType[] = [
   'bowman', 'knight', 'swordman', 'queen', 'king', 'swordman', 'healer', 'knight', 'bowman',
@@ -31,12 +31,20 @@ export function initialBoard(): Board {
   return board;
 }
 
-export function newGame(): GameState {
+export const REVIVES_PER_GAME = 3;
+
+export function newGame(mode: GameMode = 'capture'): GameState {
   return {
+    mode,
     board: initialBoard(),
     turn: 'red',
     captured: { red: [], blue: [] },
     history: [],
     winner: null,
+    result: null,
+    inCheck: false,
+    pending: null,
+    lastLoss: { red: [], blue: [] },
+    revivesLeft: { red: REVIVES_PER_GAME, blue: REVIVES_PER_GAME },
   };
 }

@@ -17,6 +17,18 @@ Pieces are drawn as placeholder tokens. Drop PNGs named `{color}-{type}.png` (fo
 
 Types: pikeman, elephant, musketeer, bowman, healer, spy, knight, cannon, swordman, general, queen, king.
 
+## Game modes
+
+- **Capture the King**: take the enemy King to win.
+- **Checkmate**: you can't leave your King in check; checkmate wins, no legal moves without check is a draw.
+
+## Special pieces
+
+- **War Elephant**: can only be captured from a row behind it (straight or diagonally behind).
+- **Spy**: moves 1 or 2 squares (no leaping). After a 1-square move, your other Spy may also step 1 square within 15 seconds (or press Skip).
+- **Musketeer**: moves like a rook to empty squares; shoots diagonally. The shot can bounce off its first victim along another diagonal to kill a second enemy. It ends on the square of its last kill.
+- **Healer**: if one of your pieces was just captured, move the Healer next to that square on your very next turn to revive it on any empty square you choose. 3 revives per game.
+
 ## Not implemented yet
 
-War Elephant front/side immunity, Healer revive, the Spy shared move, the Musketeer double capture, and a computer opponent.
+A computer opponent.

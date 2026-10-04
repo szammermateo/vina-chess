@@ -1,23 +1,80 @@
-import { generateMoves, promotionRank } from './moves';
-import { Color, GameState, Move, Piece, PieceType, PIECE_INFO, Square, opponent, squareName } from './types';
+import { distance, generateMoves, isAttacked, promotionRank, sameSquare } from './moves';
+import {
+  Board, Color, GameState, Loss, Move, Piece, PieceType, PIECE_INFO, SIZE, Square, opponent, squareName,
+} from './types';
 
 export const MAX_PER_TYPE = 3;
+/** Seconds the second Spy has to make its shared move. */
+export const SPY_FOLLOW_UP_SECONDS = 15;
+
+export function cloneBoard(board: Board): Board {
+  return board.map((row) => row.map((p) => (p ? { ...p } : null)));
+}
 
 export function cloneState(state: GameState): GameState {
   return {
-    board: state.board.map((row) => row.map((p) => (p ? { ...p } : null))),
-    turn: state.turn,
+    ...state,
+    board: cloneBoard(state.board),
     captured: { red: [...state.captured.red], blue: [...state.captured.blue] },
     history: [...state.history],
-    winner: state.winner,
+    lastLoss: { red: [...state.lastLoss.red], blue: [...state.lastLoss.blue] },
+    revivesLeft: { ...state.revivesLeft },
   };
 }
 
-export function legalMoves(state: GameState, from: Square): Move[] {
-  if (state.winner) return [];
+export function findKing(board: Board, color: Color): Square | null {
+  for (let rank = 0; rank < SIZE; rank++) {
+    for (let file = 0; file < SIZE; file++) {
+      const p = board[rank][file];
+      if (p && p.color === color && p.type === 'king') return { file, rank };
+    }
+  }
+  return null;
+}
+
+export function isInCheck(board: Board, color: Color): boolean {
+  const king = findKing(board, color);
+  return !!king && isAttacked(board, king, opponent(color));
+}
+
+function boardAfter(board: Board, move: Move): Board {
+  const next = cloneBoard(board);
+  const piece = next[move.from.rank][move.from.file];
+  next[move.from.rank][move.from.file] = null;
+  if (move.capture) next[move.capture.rank][move.capture.file] = null;
+  if (move.capture2) next[move.capture2.rank][move.capture2.file] = null;
+  next[move.to.rank][move.to.file] = piece;
+  return next;
+}
+
+function pseudoMoves(state: GameState, from: Square): Move[] {
+  if (state.winner || state.result) return [];
   const piece = state.board[from.rank][from.file];
   if (!piece || piece.color !== state.turn) return [];
+  const pending = state.pending;
+  if (pending?.kind === 'revive') return [];
+  if (pending?.kind === 'spy') {
+    // Only another Spy may move, and only 1 square.
+    if (piece.type !== 'spy' || sameSquare(from, pending.moved)) return [];
+    return generateMoves(state.board, from).filter((m) => distance(m.from, m.to) === 1);
+  }
   return generateMoves(state.board, from);
+}
+
+/** Legal moves for the piece on `from`. In Checkmate mode, moves that leave your King attacked are removed. */
+export function legalMoves(state: GameState, from: Square): Move[] {
+  const moves = pseudoMoves(state, from);
+  if (state.mode !== 'checkmate') return moves;
+  return moves.filter((m) => !isInCheck(boardAfter(state.board, m), state.turn));
+}
+
+function hasAnyLegalMove(state: GameState): boolean {
+  for (let rank = 0; rank < SIZE; rank++) {
+    for (let file = 0; file < SIZE; file++) {
+      if (legalMoves(state, { file, rank }).length > 0) return true;
+    }
+  }
+  return false;
 }
 
 export function needsPromotion(state: GameState, move: Move): boolean {
@@ -36,38 +93,133 @@ export function promotionOptions(state: GameState, color: Color): PieceType[] {
   );
 }
 
-/** Applies a move for the side to move and returns the new state. Throws on an illegal move. */
-export function applyMove(state: GameState, move: Move): GameState {
-  const legal = legalMoves(state, move.from).find(
-    (m) => m.to.file === move.to.file && m.to.rank === move.to.rank,
+function sameMove(a: Move, b: Move): boolean {
+  return (
+    sameSquare(a.from, b.from) &&
+    sameSquare(a.to, b.to) &&
+    (a.capture2 ? sameSquare(a.capture, b.capture) && sameSquare(a.capture2, b.capture2) : !b.capture2)
   );
+}
+
+/** Applies a move for the side to move. Throws on an illegal move. */
+export function applyMove(state: GameState, move: Move): GameState {
+  const legal = legalMoves(state, move.from).find((m) => sameMove(m, move));
   if (!legal) throw new Error('Illegal move');
 
-  const next = cloneState(state);
-  const piece = next.board[move.from.rank][move.from.file] as Piece;
-  const captured = legal.capture ? next.board[legal.capture.rank][legal.capture.file] : null;
+  const promote = needsPromotion(state, legal);
+  const piece = state.board[move.from.rank][move.from.file] as Piece;
+  if (promote && (!move.promotion || !promotionOptions(state, piece.color).includes(move.promotion))) {
+    throw new Error('Promotion required');
+  }
 
-  if (needsPromotion(state, legal)) {
-    if (!move.promotion || !promotionOptions(state, piece.color).includes(move.promotion)) {
-      throw new Error('Promotion required');
+  const next = cloneState(state);
+  const enemy = opponent(piece.color);
+  const captured: Piece[] = [];
+  for (const sq of [legal.capture, legal.capture2]) {
+    if (!sq) continue;
+    const victim = next.board[sq.rank][sq.file]!;
+    next.board[sq.rank][sq.file] = null;
+    captured.push(victim);
+    next.captured[piece.color].push(victim);
+    next.lastLoss[enemy].push({ piece: victim, square: sq });
+  }
+  next.board[move.from.rank][move.from.file] = null;
+  const placed: Piece = { ...piece, hasMoved: true };
+  if (promote) placed.type = move.promotion!;
+  next.board[move.to.rank][move.to.file] = placed;
+
+  const sym = PIECE_INFO[piece.type].symbol;
+  const notation = legal.capture2
+    ? `${sym}${squareName(legal.from)}x${squareName(legal.capture!)}x${squareName(legal.capture2)}`
+    : `${sym}${squareName(legal.from)}${captured.length ? 'x' : '-'}${squareName(legal.to)}` +
+      (promote ? `=${PIECE_INFO[move.promotion!].symbol}` : '');
+  next.history.push({ move: { ...legal, promotion: move.promotion }, piece, captured, notation });
+
+  if (captured.some((p) => p.type === 'king')) {
+    next.winner = piece.color;
+    next.result = 'king-captured';
+    next.pending = null;
+    return next;
+  }
+
+  const wasFollowUp = state.pending?.kind === 'spy';
+  next.pending = null;
+
+  // Spy shared move: after a 1-square step, the other Spy may step 1 square too.
+  if (!wasFollowUp && piece.type === 'spy' && distance(legal.from, legal.to) === 1) {
+    next.pending = { kind: 'spy', moved: legal.to };
+    if (hasAnyLegalMove(next)) return next;
+    next.pending = null;
+  }
+
+  // Healer revive: the Healer reached a square next to where a comrade fell on the opponent's last turn.
+  if (piece.type === 'healer' && next.revivesLeft[piece.color] > 0) {
+    const candidates = next.lastLoss[piece.color].filter((l) => distance(l.square, legal.to) === 1);
+    if (candidates.length) {
+      next.pending = { kind: 'revive', candidates };
+      if (candidates.some((_, i) => revivePlacements(next, i).length > 0)) return next;
+      next.pending = null;
     }
   }
 
-  next.board[move.from.rank][move.from.file] = null;
-  if (legal.capture) next.board[legal.capture.rank][legal.capture.file] = null;
-  const placed: Piece = { ...piece, hasMoved: true };
-  if (needsPromotion(state, legal)) placed.type = move.promotion!;
-  next.board[move.to.rank][move.to.file] = placed;
+  return endTurn(next);
+}
 
-  if (captured) {
-    next.captured[piece.color].push(captured);
-    if (captured.type === 'king') next.winner = piece.color;
+/** Ends the current player's turn (also used to skip a Spy follow-up or decline a revive). */
+export function endTurn(state: GameState): GameState {
+  const next = cloneState(state);
+  next.pending = null;
+  next.lastLoss[next.turn] = []; // the chance to revive those pieces has passed
+  next.turn = opponent(next.turn); // its losses from the turn just played stay available for a revive
+  next.inCheck = isInCheck(next.board, next.turn);
+  if (!hasAnyLegalMove(next)) {
+    if (next.mode === 'checkmate' && next.inCheck) {
+      next.winner = opponent(next.turn);
+      next.result = 'checkmate';
+    } else {
+      next.result = 'stalemate';
+    }
   }
-
-  const notation =
-    `${PIECE_INFO[piece.type].symbol}${squareName(move.from)}${captured ? 'x' : '-'}${squareName(move.to)}` +
-    (needsPromotion(state, legal) ? `=${PIECE_INFO[move.promotion!].symbol}` : '');
-  next.history.push({ move: { ...legal, promotion: move.promotion }, piece, captured, notation });
-  if (!next.winner) next.turn = opponent(state.turn);
   return next;
+}
+
+/** Empty squares where candidate `index` of a pending revive may be placed. */
+export function revivePlacements(state: GameState, index: number): Square[] {
+  if (state.pending?.kind !== 'revive') return [];
+  const loss: Loss | undefined = state.pending.candidates[index];
+  if (!loss) return [];
+  const out: Square[] = [];
+  for (let rank = 0; rank < SIZE; rank++) {
+    for (let file = 0; file < SIZE; file++) {
+      if (state.board[rank][file]) continue;
+      if (loss.piece.type === 'pikeman' && rank === promotionRank(loss.piece.color)) continue;
+      if (state.mode === 'checkmate') {
+        const b = cloneBoard(state.board);
+        b[rank][file] = { ...loss.piece };
+        if (isInCheck(b, state.turn)) continue; // e.g. it would become a Cannon screen
+      }
+      out.push({ file, rank });
+    }
+  }
+  return out;
+}
+
+/** Places revived candidate `index` on `square`, uses one revive, and ends the turn. */
+export function revive(state: GameState, index: number, square: Square): GameState {
+  if (state.pending?.kind !== 'revive') throw new Error('No revive pending');
+  if (!revivePlacements(state, index).some((s) => sameSquare(s, square))) throw new Error('Illegal placement');
+  const loss = state.pending.candidates[index];
+  const next = cloneState(state);
+  next.board[square.rank][square.file] = { ...loss.piece, hasMoved: true };
+  next.revivesLeft[loss.piece.color] -= 1;
+  const takenBy = next.captured[opponent(loss.piece.color)];
+  const i = takenBy.indexOf(loss.piece);
+  if (i >= 0) takenBy.splice(i, 1);
+  next.lastLoss[loss.piece.color] = next.lastLoss[loss.piece.color].filter((l) => l !== loss);
+  const last = next.history[next.history.length - 1];
+  next.history[next.history.length - 1] = {
+    ...last,
+    notation: `${last.notation} +${PIECE_INFO[loss.piece.type].symbol}@${squareName(square)}`,
+  };
+  return endTurn(next);
 }

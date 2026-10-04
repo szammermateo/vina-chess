@@ -2,6 +2,8 @@ export const SIZE = 9;
 
 export type Color = 'red' | 'blue';
 
+export type GameMode = 'capture' | 'checkmate';
+
 export type PieceType =
   | 'pikeman'
   | 'elephant'
@@ -35,6 +37,8 @@ export interface Move {
   to: Square;
   /** Square of the piece being captured, if any. */
   capture?: Square;
+  /** Musketeer bounce shot: second piece captured; the Musketeer ends on this square (= to). */
+  capture2?: Square;
   /** Set when a Pikeman reaches the far rank. */
   promotion?: PieceType;
 }
@@ -42,16 +46,39 @@ export interface Move {
 export interface MoveRecord {
   move: Move;
   piece: Piece;
-  captured: Piece | null;
+  captured: Piece[];
   notation: string;
 }
 
+/** A piece lost on the opponent's last turn, which a Healer may revive. */
+export interface Loss {
+  piece: Piece;
+  square: Square;
+}
+
+export type Pending =
+  /** A Spy moved 1 square; the other Spy may now step 1 square too. */
+  | { kind: 'spy'; moved: Square }
+  /** A Healer reached a fallen comrade; the player places the revived piece. */
+  | { kind: 'revive'; candidates: Loss[] };
+
+export type Result = 'king-captured' | 'checkmate' | 'stalemate';
+
 export interface GameState {
+  mode: GameMode;
   board: Board;
   turn: Color;
   captured: Record<Color, Piece[]>; // pieces captured BY that color
   history: MoveRecord[];
   winner: Color | null;
+  result: Result | null;
+  /** Whether the side to move is in check. */
+  inCheck: boolean;
+  /** A follow-up step the side to move must finish or skip before the turn passes. */
+  pending: Pending | null;
+  /** Pieces of each color lost during the opponent's latest turn. */
+  lastLoss: Record<Color, Loss[]>;
+  revivesLeft: Record<Color, number>;
 }
 
 export const PIECE_INFO: Record<PieceType, { name: string; vietnamese: string; virtue: string; symbol: string }> = {
