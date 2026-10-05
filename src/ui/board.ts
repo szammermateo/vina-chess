@@ -5,6 +5,8 @@ import {
 import { sameSquare } from '../moves';
 import { newGame } from '../setup';
 import { FILES, GameMode, GameState, Move, PIECE_INFO, PieceType, SIZE, Square } from '../types';
+import { animateMove, animateRevive } from './animate';
+import { hideGameOver, showGameOver } from './gameover';
 import { createPieceElement } from './pieces';
 
 export function mountGame(root: HTMLElement) {
@@ -18,6 +20,13 @@ export function mountGame(root: HTMLElement) {
   let reviveIndex: number | null = null;
   let spyTimer: number | null = null;
   let spyDeadline = 0;
+  /** Clicks are ignored until this time while a piece is sliding across the board. */
+  let busyUntil = 0;
+  const fxEl = document.createElement('div');
+  fxEl.className = 'fx';
+  const gameoverEl = document.createElement('div');
+  gameoverEl.className = 'gameover';
+  let gameOverTimer: number | null = null;
 
   root.innerHTML = `
     <div class="layout">
@@ -57,12 +66,27 @@ export function mountGame(root: HTMLElement) {
     musketeerFirst = null;
   }
 
+  /** Shows the end-of-game banner after `delay` ms (so capture effects can finish first), or hides it. */
+  function scheduleGameOver(delay: number) {
+    if (gameOverTimer !== null) window.clearTimeout(gameOverTimer);
+    gameOverTimer = null;
+    if (!state.result) {
+      hideGameOver(gameoverEl);
+      return;
+    }
+    gameOverTimer = window.setTimeout(() => {
+      gameOverTimer = null;
+      showGameOver(gameoverEl, state, { onNewGame: restart, onClose: () => hideGameOver(gameoverEl) });
+    }, delay);
+  }
+
   function setState(next: GameState) {
     state = next;
     clearSelection();
     pendingPromotion = null;
     reviveIndex = state.pending?.kind === 'revive' && state.pending.candidates.length === 1 ? 0 : null;
     render();
+    scheduleGameOver(700);
   }
 
   function restart() {
@@ -71,21 +95,32 @@ export function mountGame(root: HTMLElement) {
   root.querySelector('#new-game')!.addEventListener('click', restart);
   modeEl.addEventListener('change', restart);
 
+  /** Applies a move, re-renders, then plays the move/capture animation. */
+  function commit(move: Move) {
+    const prev = state;
+    const next = applyMove(prev, move);
+    setState(next);
+    const animMs = animateMove(boardEl, fxEl, prev, next, move);
+    busyUntil = Date.now() + animMs;
+    scheduleGameOver(animMs + (animMs ? 900 : 0));
+  }
+
   function choose(move: Move) {
     if (needsPromotion(state, move)) {
       pendingPromotion = move;
       render();
     } else {
-      setState(applyMove(state, move));
+      commit(move);
     }
   }
 
   function onSquareClick(sq: Square) {
-    if (state.result || pendingPromotion) return;
+    if (state.result || pendingPromotion || Date.now() < busyUntil) return;
 
     if (state.pending?.kind === 'revive') {
       if (reviveIndex !== null && revivePlacements(state, reviveIndex).some((s) => sameSquare(s, sq))) {
         setState(revive(state, reviveIndex, sq));
+        animateRevive(boardEl, fxEl, sq);
       }
       return;
     }
@@ -161,6 +196,8 @@ export function mountGame(root: HTMLElement) {
         const cell = document.createElement('div');
         // a1 (file 0, rank 0) is light.
         cell.className = `cell ${(file + rank) % 2 === 0 ? 'light' : 'dark'}`;
+        cell.dataset.file = String(file);
+        cell.dataset.rank = String(rank);
         if (file === 0) {
           const l = document.createElement('span');
           l.className = 'coord rank-label';
@@ -174,13 +211,21 @@ export function mountGame(root: HTMLElement) {
           cell.append(l);
         }
         const piece = state.board[rank][file];
-        if (piece) cell.append(createPieceElement(piece.color, piece.type));
+        if (piece) {
+          const el = createPieceElement(piece.color, piece.type);
+          if (state.result && piece.type === 'king') {
+            if (piece.color === state.winner) el.classList.add('king-win');
+            else if (state.result === 'checkmate') el.classList.add('king-down');
+          }
+          cell.append(el);
+        }
         cell.classList.add(...cellHighlight(sq));
         if (sameSquare(checkedKing, sq)) cell.classList.add('in-check');
         cell.addEventListener('click', () => onSquareClick(sq));
         boardEl.append(cell);
       }
     }
+    boardEl.append(fxEl, gameoverEl); // overlays: move/capture animations, end-of-game banner
   }
 
   function statusText(): string {
@@ -312,7 +357,7 @@ export function mountGame(root: HTMLElement) {
       const b = document.createElement('button');
       b.className = 'promo-option';
       b.append(createPieceElement(color, type));
-      b.addEventListener('click', () => setState(applyMove(state, { ...pendingPromotion!, promotion: type })));
+      b.addEventListener('click', () => commit({ ...pendingPromotion!, promotion: type }));
       box.append(b);
     }
     const cancel = document.createElement('button');
