@@ -17,7 +17,7 @@ import { newGame } from '../setup';
 import { FILES, GameMode, GameState, Move, PIECE_INFO, PieceType, SIZE, Square } from '../types';
 import { animateMove, animateRevive } from './animate';
 import { hideGameOver, showGameOver } from './gameover';
-import { createPieceElement } from './pieces';
+import { createPieceElement, pieceImageUrl } from './pieces';
 
 export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
   let state: GameState = newGame();
@@ -99,9 +99,16 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
             </div>
           </div>
 
-          <!-- Central Chessboard (Untouched) -->
+          <!-- Central Chessboard -->
           <div class="board-wrap">
-            <div class="board" id="board"></div>
+            <div class="board-scene" aria-hidden="true"></div>
+            <div class="board-stage">
+              <div class="banner banner-blue banner-left"><span class="banner-dragon">🐉</span><span class="banner-glyph">楚</span></div>
+              <div class="banner banner-blue banner-right"><span class="banner-dragon">🐉</span><span class="banner-glyph">楚</span></div>
+              <div class="banner banner-red banner-left"><span class="banner-dragon">🐉</span><span class="banner-glyph">漢</span></div>
+              <div class="banner banner-red banner-right"><span class="banner-dragon">🐉</span><span class="banner-glyph">漢</span></div>
+              <div class="board" id="board"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -484,8 +491,8 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
       row.append(`${cap(color)} took: `);
       for (const p of state.captured[color]) {
         const s = document.createElement('span');
-        s.className = `mini piece-${p.color}`;
-        s.textContent = PIECE_INFO[p.type].symbol;
+        s.className = `mini mini-portrait piece-${p.color}`;
+        s.style.backgroundImage = `url(${pieceImageUrl(p.color, p.type)})`;
         s.title = PIECE_INFO[p.type].name;
         row.append(s);
       }
