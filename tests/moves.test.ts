@@ -125,15 +125,18 @@ describe('game rules', () => {
     expect(legalMoves(next, sq(0, 5))).toEqual([]);
   });
 
-  it('pikeman promotion needs a type and respects the limit of 3', () => {
+  it('pikeman promotion needs a type and respects the limit of 3 (queens and kings excluded)', () => {
     const s = blank();
     put(s, 'pikeman', 'red', 0, 7);
     expect(() => applyMove(s, { from: sq(0, 7), to: sq(0, 8) })).toThrow();
-    const next = applyMove(s, { from: sq(0, 7), to: sq(0, 8), promotion: 'queen' });
-    expect(next.board[8][0]?.type).toBe('queen');
-    for (let i = 0; i < 3; i++) put(s, 'queen', 'red', i + 1, 0);
+    // Rule amendment: Pikemen can no longer be promoted to Queens
+    expect(() => applyMove(s, { from: sq(0, 7), to: sq(0, 8), promotion: 'queen' })).toThrow();
+    const next = applyMove(s, { from: sq(0, 7), to: sq(0, 8), promotion: 'general' });
+    expect(next.board[8][0]?.type).toBe('general');
     expect(promotionOptions(s, 'red')).not.toContain('queen');
     expect(promotionOptions(s, 'red')).not.toContain('king');
+    for (let i = 0; i < 3; i++) put(s, 'general', 'red', i + 1, 0);
+    expect(promotionOptions(s, 'red')).not.toContain('general');
   });
 
   it('alternates turns', () => {
