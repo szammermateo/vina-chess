@@ -89,7 +89,7 @@ export function promotionOptions(state: GameState, color: Color): PieceType[] {
     for (const p of row) if (p && p.color === color) counts.set(p.type, (counts.get(p.type) ?? 0) + 1);
   }
   return (Object.keys(PIECE_INFO) as PieceType[]).filter(
-    (t) => t !== 'king' && t !== 'pikeman' && (counts.get(t) ?? 0) < MAX_PER_TYPE,
+    (t) => t !== 'king' && t !== 'pikeman' && t !== 'queen' && (counts.get(t) ?? 0) < MAX_PER_TYPE,
   );
 }
 

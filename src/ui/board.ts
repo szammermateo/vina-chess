@@ -1,7 +1,17 @@
 import {
-  SPY_FOLLOW_UP_SECONDS, applyMove, endTurn, findKing, legalMoves, needsPromotion, promotionOptions, revive,
+  SPY_FOLLOW_UP_SECONDS,
+  applyMove,
+  endTurn,
+  findKing,
+  legalMoves,
+  needsPromotion,
+  promotionOptions,
+  revive,
   revivePlacements,
 } from '../game';
+import { metagame } from '../metagame/store';
+import { MapRegion } from '../metagame/types';
+import { renderMiniDefendingMap } from '../metagame/worldmap';
 import { sameSquare } from '../moves';
 import { newGame } from '../setup';
 import { FILES, GameMode, GameState, Move, PIECE_INFO, PieceType, SIZE, Square } from '../types';
@@ -9,19 +19,23 @@ import { animateMove, animateRevive } from './animate';
 import { hideGameOver, showGameOver } from './gameover';
 import { createPieceElement } from './pieces';
 
-export function mountGame(root: HTMLElement) {
+export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
   let state: GameState = newGame();
   let selected: Square | null = null;
   let moves: Move[] = [];
   let pendingPromotion: Move | null = null;
-  /** Musketeer: first target chosen, waiting for an optional bounce target. */
   let musketeerFirst: Square | null = null;
-  /** Which fallen piece is being revived (index into pending.candidates). */
   let reviveIndex: number | null = null;
   let spyTimer: number | null = null;
   let spyDeadline = 0;
-  /** Clicks are ignored until this time while a piece is sliding across the board. */
   let busyUntil = 0;
+  let swordOfJusticeActive = false;
+  let swordFirstTarget: Square | null = null;
+
+  // Active contested region (from metagame or selected from world map)
+  let activeRegion: MapRegion | null = selectedRegion || metagame.getActiveMatchHUD()?.region || null;
+  const userGuild = metagame.getGuild();
+
   const fxEl = document.createElement('div');
   fxEl.className = 'fx';
   const gameoverEl = document.createElement('div');
@@ -29,27 +43,108 @@ export function mountGame(root: HTMLElement) {
   let gameOverTimer: number | null = null;
 
   root.innerHTML = `
-    <div class="layout">
-      <div class="board-wrap"><div class="board" id="board"></div></div>
-      <aside class="side">
-        <h1>Vina Chess <small>Cờ Nhân Đức</small></h1>
-        <label class="mode">Game mode
-          <select id="mode">
-            <option value="capture">Capture the King</option>
-            <option value="checkmate">Checkmate</option>
-          </select>
-        </label>
+    <!-- Rolex 10-Minute Game Pause Banner -->
+    <div id="rolex-pause-banner" class="rolex-pause-banner hidden">
+      <div class="rpb-content">
+        <span class="rpb-icon">⌚</span>
+        <div class="rpb-text">
+          <h3>GAME PAUSED BY ROLEX ARTIFACT</h3>
+          <p>Tactical 10-minute timeout invoked. Both players have time to strategize.</p>
+          <div id="rolex-countdown" class="rpb-timer">10:00 remaining</div>
+        </div>
+        <button class="btn btn-gold" id="btn-resume-rolex">Resume Battle ⚔️</button>
+      </div>
+    </div>
+
+    <!-- Main Game & Territory Battlefield Arena Layout -->
+    <!-- Main Game & Territory Battlefield Arena Layout -->
+    <div class="arena-layout">
+      <!-- 1. Left Sideboard Panel: Defending Territory (Parchment & Deep Oak) -->
+      <aside class="sideboard-panel defending-sideboard" id="mini-defending-map-container"></aside>
+
+      <!-- 2. Central Chessboard & Tactical Artifacts Vertical Dock -->
+      <div class="board-column">
+        <div class="board-arena-frame">
+          <!-- Vertical Tactical Artifacts Inventory Dock -->
+          <div class="tactical-inventory-dock" id="abilities-hud">
+            <div class="dock-header" title="Tactical Armory">
+              <span class="dock-crest">🛡️</span>
+              <span class="dock-title">ARMORY</span>
+            </div>
+
+            <button class="artifact-dock-btn" id="btn-use-rolex" title="Rolex Pause: 10-Minute Timeout (Max 2/game)">
+              <span class="ab-icon">⌚</span>
+              <span class="ab-badge" id="rolex-uses-tag">2</span>
+              <span class="ab-tooltip">Rolex Pause (10m)</span>
+            </button>
+
+            <button class="artifact-dock-btn" id="btn-use-holy-grail" title="Holy Grail: Revive a Queen, General, or Healer">
+              <span class="ab-icon">🏆</span>
+              <span class="ab-tooltip">Holy Grail (Revive)</span>
+            </button>
+
+            <button class="artifact-dock-btn" id="btn-use-ring-richard" title="Ring of Richard: King summons a Queen adjacent">
+              <span class="ab-icon">💍</span>
+              <span class="ab-tooltip">Ring of Richard (Summon)</span>
+            </button>
+
+            <button class="artifact-dock-btn" id="btn-use-sword-justice" title="Sword of Justice: Queen double strike">
+              <span class="ab-icon">🗡️</span>
+              <span class="ab-tooltip">Sword of Justice (Double Strike)</span>
+            </button>
+
+            <div class="vip3-immortal-dock-badge ${userGuild?.isImmortalVIP3 ? '' : 'hidden'}" id="vip3-immortal-tag" title="VIP 3 Immortal: 5 Special Revives & King Life Active">
+              <span class="ab-icon">✨👑</span>
+              <span class="ab-tooltip">VIP 3 Immortal Active</span>
+            </div>
+          </div>
+
+          <!-- Central Chessboard (Untouched) -->
+          <div class="board-wrap">
+            <div class="board" id="board"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Right Sideboard Panel: Battle Record & Captured Pieces (Parchment & Deep Oak) -->
+      <aside class="sideboard-panel side">
+        <div class="sideboard-header arena-match-title">
+          <div class="sideboard-crest">📜</div>
+          <div>
+            <h2>${activeRegion ? `Battle of ${activeRegion.name}` : 'Casual Match'}</h2>
+            <small class="badge badge-gold">${activeRegion ? `Territory #${activeRegion.number} &bull; ${activeRegion.continent}` : 'Uncontested Arena'}</small>
+          </div>
+        </div>
+
+        <div class="sideboard-section">
+          <label class="mode">Game mode
+            <select id="mode">
+              <option value="capture">Capture the King</option>
+              <option value="checkmate">Checkmate</option>
+            </select>
+          </label>
+        </div>
+
         <div id="status" class="status"></div>
         <div id="action" class="action hidden"></div>
-        <button id="new-game">New Game</button>
-        <h2>Captured</h2>
-        <div id="captured"></div>
-        <div id="revives" class="revives"></div>
-        <h2>Moves</h2>
-        <ol id="history" class="history"></ol>
+        <div class="arena-control-btns">
+          <button id="new-game" class="btn btn-secondary full-width">⚔️ Restart Match</button>
+        </div>
+
+        <div class="sideboard-section">
+          <h3>Captured Pieces</h3>
+          <div id="captured"></div>
+          <div id="revives" class="revives"></div>
+        </div>
+
+        <div class="sideboard-section">
+          <h3>Battle Record</h3>
+          <ol id="history" class="history"></ol>
+        </div>
       </aside>
     </div>
-    <div id="promo" class="promo hidden"></div>`;
+    <div id="promo" class="promo hidden"></div>
+  `;
 
   const boardEl = root.querySelector<HTMLElement>('#board')!;
   const statusEl = root.querySelector<HTMLElement>('#status')!;
@@ -59,6 +154,39 @@ export function mountGame(root: HTMLElement) {
   const historyEl = root.querySelector<HTMLElement>('#history')!;
   const promoEl = root.querySelector<HTMLElement>('#promo')!;
   const modeEl = root.querySelector<HTMLSelectElement>('#mode')!;
+  const miniMapContainer = root.querySelector<HTMLElement>('#mini-defending-map-container')!;
+  const rolexBanner = root.querySelector<HTMLElement>('#rolex-pause-banner')!;
+  const rolexUsesTag = root.querySelector<HTMLElement>('#rolex-uses-tag')!;
+
+  // Render Defending Mini Map
+  function updateMiniMap() {
+    if (!activeRegion) {
+      miniMapContainer.innerHTML = `
+        <div class="mini-defending-map-hud">
+          <div class="sideboard-header">
+            <div class="sideboard-crest">🗺️</div>
+            <div>
+              <div class="mini-sub">TERRITORY SCROLL</div>
+              <div class="mini-name">Casual Match</div>
+            </div>
+          </div>
+          <div class="empty-list-placeholder" style="padding: 1.5rem 0.5rem; text-align: center;">
+            <span class="elp-icon" style="font-size: 2.2rem; display: block; margin-bottom: 0.5rem;">⚔️</span>
+            <p style="font-family: var(--font-heading); font-weight: 700; margin-bottom: 0.25rem;">No Contested Territory</p>
+            <p class="text-muted" style="font-size: 0.8rem;">
+              Casual Match in progress. Open the Realm Codex to claim world territories!
+            </p>
+          </div>
+        </div>
+      `;
+      return;
+    }
+    renderMiniDefendingMap(miniMapContainer, activeRegion, () => {
+      metagame.recordMatchOutcome(false, activeRegion.id);
+      alert('Conceded challenge. Loss recorded.');
+      restart();
+    });
+  }
 
   function clearSelection() {
     selected = null;
@@ -66,7 +194,6 @@ export function mountGame(root: HTMLElement) {
     musketeerFirst = null;
   }
 
-  /** Shows the end-of-game banner after `delay` ms (so capture effects can finish first), or hides it. */
   function scheduleGameOver(delay: number) {
     if (gameOverTimer !== null) window.clearTimeout(gameOverTimer);
     gameOverTimer = null;
@@ -76,7 +203,15 @@ export function mountGame(root: HTMLElement) {
     }
     gameOverTimer = window.setTimeout(() => {
       gameOverTimer = null;
-      showGameOver(gameoverEl, state, { onNewGame: restart, onClose: () => hideGameOver(gameoverEl) });
+      // Record match outcome for territory conquest!
+      const won = state.winner === 'red';
+      if (activeRegion) {
+        metagame.recordMatchOutcome(won, activeRegion.id);
+      }
+      showGameOver(gameoverEl, state, {
+        onNewGame: restart,
+        onClose: () => hideGameOver(gameoverEl),
+      });
     }, delay);
   }
 
@@ -91,11 +226,12 @@ export function mountGame(root: HTMLElement) {
 
   function restart() {
     setState(newGame(modeEl.value as GameMode));
+    updateMiniMap();
   }
+
   root.querySelector('#new-game')!.addEventListener('click', restart);
   modeEl.addEventListener('change', restart);
 
-  /** Applies a move, re-renders, then plays the move/capture animation. */
   function commit(move: Move) {
     const prev = state;
     const next = applyMove(prev, move);
@@ -116,6 +252,31 @@ export function mountGame(root: HTMLElement) {
 
   function onSquareClick(sq: Square) {
     if (state.result || pendingPromotion || Date.now() < busyUntil) return;
+
+    // Sword of Justice double strike logic
+    if (swordOfJusticeActive) {
+      const piece = state.board[sq.rank][sq.file];
+      if (!swordFirstTarget) {
+        if (piece && piece.color !== state.turn) {
+          swordFirstTarget = sq;
+          state.board[sq.rank][sq.file] = null;
+          state.captured[state.turn].push(piece);
+          render();
+          actionEl.className = 'action';
+          actionEl.textContent = 'Sword of Justice: 1st target slain! Click a 2nd enemy target or click pass.';
+          return;
+        }
+      } else {
+        if (piece && piece.color !== state.turn) {
+          state.board[sq.rank][sq.file] = null;
+          state.captured[state.turn].push(piece);
+          swordOfJusticeActive = false;
+          swordFirstTarget = null;
+          setState(endTurn(state));
+          return;
+        }
+      }
+    }
 
     if (state.pending?.kind === 'revive') {
       if (reviveIndex !== null && revivePlacements(state, reviveIndex).some((s) => sameSquare(s, sq))) {
@@ -189,12 +350,10 @@ export function mountGame(root: HTMLElement) {
   function renderBoard() {
     boardEl.replaceChildren();
     const checkedKing = state.inCheck && !state.result ? findKing(state.board, state.turn) : null;
-    // Render rank 9 at the top, rank 1 at the bottom.
     for (let rank = SIZE - 1; rank >= 0; rank--) {
       for (let file = 0; file < SIZE; file++) {
         const sq = { file, rank };
         const cell = document.createElement('div');
-        // a1 (file 0, rank 0) is light.
         cell.className = `cell ${(file + rank) % 2 === 0 ? 'light' : 'dark'}`;
         cell.dataset.file = String(file);
         cell.dataset.rank = String(rank);
@@ -225,7 +384,7 @@ export function mountGame(root: HTMLElement) {
         boardEl.append(cell);
       }
     }
-    boardEl.append(fxEl, gameoverEl); // overlays: move/capture animations, end-of-game banner
+    boardEl.append(fxEl, gameoverEl);
   }
 
   function statusText(): string {
@@ -352,7 +511,7 @@ export function mountGame(root: HTMLElement) {
     promoEl.replaceChildren();
     const box = document.createElement('div');
     box.className = 'promo-box';
-    box.innerHTML = '<h3>Promote Pike Man</h3>';
+    box.innerHTML = '<h3>Promote Pike Man (No Queens Allowed)</h3>';
     for (const type of promotionOptions(state, color) as PieceType[]) {
       const b = document.createElement('button');
       b.className = 'promo-option';
@@ -370,6 +529,82 @@ export function mountGame(root: HTMLElement) {
     promoEl.append(box);
   }
 
+  // --- Tactical Abilities Handlers ---
+  const rolexBtn = root.querySelector('#btn-use-rolex');
+  rolexBtn?.addEventListener('click', () => {
+    const success = metagame.useRolex(state.turn);
+    if (success) {
+      rolexBanner.classList.remove('hidden');
+      if (rolexUsesTag) rolexUsesTag.textContent = '1/2 Left';
+    }
+  });
+
+  root.querySelector('#btn-resume-rolex')?.addEventListener('click', () => {
+    metagame.resumeGame();
+    rolexBanner.classList.add('hidden');
+  });
+
+  const holyGrailBtn = root.querySelector('#btn-use-holy-grail');
+  holyGrailBtn?.addEventListener('click', () => {
+    const success = metagame.useHolyGrail();
+    if (success) {
+      // Find fallen Queen, General, or Healer from captured pieces
+      const enemy = state.turn === 'red' ? 'blue' : 'red';
+      const capturedCandidates = state.captured[enemy].filter((p) => p.type === 'queen' || p.type === 'general' || p.type === 'healer');
+      if (!capturedCandidates.length) {
+        alert('Holy Grail activated, but no fallen Queen, General, or Healer to revive!');
+        return;
+      }
+      const revivedPiece = capturedCandidates.pop()!;
+      // Find an empty square in back rank
+      const backRank = state.turn === 'red' ? 0 : 8;
+      for (let f = 0; f < SIZE; f++) {
+        if (!state.board[backRank][f]) {
+          state.board[backRank][f] = revivedPiece;
+          animateRevive(boardEl, fxEl, { file: f, rank: backRank });
+          alert(`🏆 Holy Grail blessed the battlefield: Revived ${PIECE_INFO[revivedPiece.type].name} to ${FILES[f]}${backRank + 1}!`);
+          render();
+          return;
+        }
+      }
+    }
+  });
+
+  const ringRichardBtn = root.querySelector('#btn-use-ring-richard');
+  ringRichardBtn?.addEventListener('click', () => {
+    const success = metagame.useRingOfRichard();
+    if (success) {
+      // Find king
+      const kingSq = findKing(state.board, state.turn);
+      if (!kingSq) return;
+      // Find adjacent empty square to king
+      for (let df = -1; df <= 1; df++) {
+        for (let dr = -1; dr <= 1; dr++) {
+          const nf = kingSq.file + df;
+          const nr = kingSq.rank + dr;
+          if (nf >= 0 && nf < SIZE && nr >= 0 && nr < SIZE && !state.board[nr][nf]) {
+            state.board[nr][nf] = { type: 'queen', color: state.turn, hasMoved: true };
+            animateRevive(boardEl, fxEl, { file: nf, rank: nr });
+            alert(`💍 Ring of Richard the Lion Hearted: King summoned Queen to ${FILES[nf]}${nr + 1}!`);
+            render();
+            return;
+          }
+        }
+      }
+      alert('No empty adjacent square next to King to summon Queen!');
+    }
+  });
+
+  const swordJusticeBtn = root.querySelector('#btn-use-sword-justice');
+  swordJusticeBtn?.addEventListener('click', () => {
+    const success = metagame.useSwordOfJustice();
+    if (success) {
+      swordOfJusticeActive = true;
+      swordFirstTarget = null;
+      alert('🗡️ Sword of Justice Activated! Click an enemy piece on the board to strike down your first target (up to 2 targets this turn)!');
+    }
+  });
+
   function render() {
     syncSpyTimer();
     renderBoard();
@@ -379,5 +614,6 @@ export function mountGame(root: HTMLElement) {
   }
 
   const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+  updateMiniMap();
   render();
 }
