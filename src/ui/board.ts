@@ -59,46 +59,50 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
     <!-- Main Game & Territory Battlefield Arena Layout -->
     <!-- Main Game & Territory Battlefield Arena Layout -->
     <div class="arena-layout">
+      <button class="rail-show-tab" id="rail-show" type="button" title="Show the side panel">▶ Panel</button>
       <!-- 1. Left Sideboard Panel: Defending Territory (Parchment & Deep Oak) -->
-      <aside class="sideboard-panel defending-sideboard" id="mini-defending-map-container"></aside>
+      <!-- Left rail: territory scroll + armory (can be hidden to give the board more room) -->
+      <div class="left-rail" id="left-rail">
+        <button class="rail-hide" id="rail-hide" type="button" title="Hide this panel to enlarge the board">◀ Hide panel</button>
+        <aside class="sideboard-panel defending-sideboard" id="mini-defending-map-container"></aside>
+        <!-- Vertical Tactical Artifacts Inventory Dock -->
+        <div class="tactical-inventory-dock" id="abilities-hud">
+          <div class="dock-header" title="Tactical Armory">
+            <span class="dock-crest">🛡️</span>
+            <span class="dock-title">ARMORY</span>
+          </div>
+
+          <button class="artifact-dock-btn" id="btn-use-rolex" title="Rolex Pause: 10-Minute Timeout (Max 2/game)">
+            <span class="ab-icon">⌚</span>
+            <span class="ab-badge" id="rolex-uses-tag">2</span>
+            <span class="ab-tooltip">Rolex Pause (10m)</span>
+          </button>
+
+          <button class="artifact-dock-btn" id="btn-use-holy-grail" title="Holy Grail: Revive a Queen, General, or Healer">
+            <span class="ab-icon">🏆</span>
+            <span class="ab-tooltip">Holy Grail (Revive)</span>
+          </button>
+
+          <button class="artifact-dock-btn" id="btn-use-ring-richard" title="Ring of Richard: King summons a Queen adjacent">
+            <span class="ab-icon">💍</span>
+            <span class="ab-tooltip">Ring of Richard (Summon)</span>
+          </button>
+
+          <button class="artifact-dock-btn" id="btn-use-sword-justice" title="Sword of Justice: Queen double strike">
+            <span class="ab-icon">🗡️</span>
+            <span class="ab-tooltip">Sword of Justice (Double Strike)</span>
+          </button>
+
+          <div class="vip3-immortal-dock-badge ${userGuild?.isImmortalVIP3 ? '' : 'hidden'}" id="vip3-immortal-tag" title="VIP 3 Immortal: 5 Special Revives & King Life Active">
+            <span class="ab-icon">✨👑</span>
+            <span class="ab-tooltip">VIP 3 Immortal Active</span>
+          </div>
+        </div>
+      </div>
 
       <!-- 2. Central Chessboard & Tactical Artifacts Vertical Dock -->
       <div class="board-column">
         <div class="board-arena-frame">
-          <!-- Vertical Tactical Artifacts Inventory Dock -->
-          <div class="tactical-inventory-dock" id="abilities-hud">
-            <div class="dock-header" title="Tactical Armory">
-              <span class="dock-crest">🛡️</span>
-              <span class="dock-title">ARMORY</span>
-            </div>
-
-            <button class="artifact-dock-btn" id="btn-use-rolex" title="Rolex Pause: 10-Minute Timeout (Max 2/game)">
-              <span class="ab-icon">⌚</span>
-              <span class="ab-badge" id="rolex-uses-tag">2</span>
-              <span class="ab-tooltip">Rolex Pause (10m)</span>
-            </button>
-
-            <button class="artifact-dock-btn" id="btn-use-holy-grail" title="Holy Grail: Revive a Queen, General, or Healer">
-              <span class="ab-icon">🏆</span>
-              <span class="ab-tooltip">Holy Grail (Revive)</span>
-            </button>
-
-            <button class="artifact-dock-btn" id="btn-use-ring-richard" title="Ring of Richard: King summons a Queen adjacent">
-              <span class="ab-icon">💍</span>
-              <span class="ab-tooltip">Ring of Richard (Summon)</span>
-            </button>
-
-            <button class="artifact-dock-btn" id="btn-use-sword-justice" title="Sword of Justice: Queen double strike">
-              <span class="ab-icon">🗡️</span>
-              <span class="ab-tooltip">Sword of Justice (Double Strike)</span>
-            </button>
-
-            <div class="vip3-immortal-dock-badge ${userGuild?.isImmortalVIP3 ? '' : 'hidden'}" id="vip3-immortal-tag" title="VIP 3 Immortal: 5 Special Revives & King Life Active">
-              <span class="ab-icon">✨👑</span>
-              <span class="ab-tooltip">VIP 3 Immortal Active</span>
-            </div>
-          </div>
-
           <!-- Central Chessboard -->
           <div class="board-wrap">
             <div class="board-scene" aria-hidden="true"></div>
@@ -161,6 +165,25 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
   const historyEl = root.querySelector<HTMLElement>('#history')!;
   const promoEl = root.querySelector<HTMLElement>('#promo')!;
   const modeEl = root.querySelector<HTMLSelectElement>('#mode')!;
+  // Hide / show the left rail so the board can use the space (remembered between visits).
+  const arenaLayout = root.querySelector<HTMLElement>('.arena-layout')!;
+  const RAIL_KEY = 'vina.railHidden';
+  const setRailHidden = (hidden: boolean) => {
+    arenaLayout.classList.toggle('rail-hidden', hidden);
+    try {
+      localStorage.setItem(RAIL_KEY, hidden ? '1' : '0');
+    } catch {
+      /* storage unavailable: the choice just won't persist */
+    }
+  };
+  try {
+    arenaLayout.classList.toggle('rail-hidden', localStorage.getItem(RAIL_KEY) === '1');
+  } catch {
+    /* ignore */
+  }
+  root.querySelector('#rail-hide')?.addEventListener('click', () => setRailHidden(true));
+  root.querySelector('#rail-show')?.addEventListener('click', () => setRailHidden(false));
+
   const miniMapContainer = root.querySelector<HTMLElement>('#mini-defending-map-container')!;
   const rolexBanner = root.querySelector<HTMLElement>('#rolex-pause-banner')!;
   const rolexUsesTag = root.querySelector<HTMLElement>('#rolex-uses-tag')!;

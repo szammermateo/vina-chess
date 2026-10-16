@@ -1,13 +1,8 @@
 import { Color, PIECE_INFO, PieceType } from '../types';
 
 export function pieceImageUrl(color: Color, type: PieceType): string {
-  return `${import.meta.env.BASE_URL}pieces/${color}-${type}.png`;
+  return `${import.meta.env.BASE_URL}pieces/${color}-${type}.webp`;
 }
-
-/** Shorter names for the card's name plate, where the full name would not fit. */
-const PLATE_NAME: Partial<Record<PieceType, string>> = {
-  elephant: 'Elephant',
-};
 
 /** A text token, used only if a portrait fails to load. */
 function fillToken(el: HTMLElement, type: PieceType) {
@@ -22,7 +17,7 @@ function fillToken(el: HTMLElement, type: PieceType) {
   el.replaceChildren(symbol, label);
 }
 
-/** Builds a piece card: the portrait from public/pieces/{color}-{type}.png with a name plate. */
+/** Builds a piece card showing the icon from public/pieces/{color}-{type}.webp (name on hover). */
 export function createPieceElement(color: Color, type: PieceType): HTMLElement {
   const info = PIECE_INFO[type];
   const el = document.createElement('div');
@@ -35,10 +30,6 @@ export function createPieceElement(color: Color, type: PieceType): HTMLElement {
   img.draggable = false;
   img.addEventListener('error', () => fillToken(el, type), { once: true });
 
-  const plate = document.createElement('span');
-  plate.className = 'piece-nameplate';
-  plate.textContent = PLATE_NAME[type] ?? info.name;
-
-  el.append(img, plate);
+  el.append(img);
   return el;
 }
