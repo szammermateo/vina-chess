@@ -2599,7 +2599,7 @@ h1, h2, h3, h4, .brand-title, .dock-title, .mini-sub, .mini-name, .arena-match-t
 /* War-room board: wooden frame, parchment squares, portrait cards, banners   */
 /* ========================================================================== */
 .board-wrap {
-  --board-size: min(calc(100vw - 720px), max(calc(100vh - 110px), 580px), 820px);
+  --board-size: min(calc(100vw - 660px), max(calc(100vh - 110px), 600px), 860px);
   --frame: 12px;
   flex-direction: column;
   align-items: center;
@@ -2743,5 +2743,83 @@ h1, h2, h3, h4, .brand-title, .dock-title, .mini-sub, .mini-name, .arena-match-t
 
 /* Narrower side panels on wide screens leave more room for the board */
 @media (min-width: 1201px) {
-  .arena-layout { grid-template-columns: 220px 1fr 220px; }
+  .arena-layout { grid-template-columns: var(--rail-col, 230px) minmax(0, 1fr) 230px; }
+  .arena-layout > .left-rail { grid-column: 1; }
+  .arena-layout > .board-column { grid-column: 2; }
+  .arena-layout > .sideboard-panel.side { grid-column: 3; }
+}
+
+/* ========================================================================== */
+/* Left rail (territory scroll + armory) pinned to the left edge, hideable    */
+/* ========================================================================== */
+/* The arena uses the full window width instead of a centred 1440px column. */
+.tab-content-container:has(.arena-layout) {
+  max-width: none;
+  padding: 16px 20px 16px 12px;
+}
+.left-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+.rail-hide,
+.rail-show-tab {
+  font-family: var(--font-heading);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--tarnished-gold-light);
+  background: linear-gradient(180deg, #3a2819, #231710);
+  border: 1px solid #6b4a32;
+  border-radius: 6px;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+.rail-hide:hover,
+.rail-show-tab:hover { border-color: var(--tarnished-gold); color: #fff; }
+.rail-show-tab {
+  display: none;
+  position: fixed;
+  left: 0;
+  top: 96px;
+  z-index: 60;
+  border-left: none;
+  border-radius: 0 8px 8px 0;
+  box-shadow: 4px 4px 14px rgba(0, 0, 0, 0.6);
+}
+.arena-layout.rail-hidden .rail-show-tab { display: block; }
+.arena-layout.rail-hidden .left-rail { display: none; }
+.arena-layout.rail-hidden { --rail-col: 0px; column-gap: 0; }
+.arena-layout.rail-hidden .board-wrap {
+  --board-size: min(calc(100vw - 430px), max(calc(100vh - 110px), 720px), 960px);
+}
+
+/* Armory sits under the territory panel as a row of buttons */
+.left-rail .tactical-inventory-dock {
+  flex-direction: row !important;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+}
+.left-rail .dock-header { flex: 0 0 100%; flex-direction: row; justify-content: center; gap: 6px; margin: 0; }
+.left-rail .artifact-dock-btn { width: 42px; height: 42px; }
+.left-rail .artifact-dock-btn .ab-tooltip,
+.left-rail .vip3-immortal-dock-badge .ab-tooltip {
+  left: 50%;
+  top: calc(100% + 9px);
+  transform: translateX(-50%);
+}
+.left-rail .artifact-dock-btn .ab-tooltip::before,
+.left-rail .vip3-immortal-dock-badge .ab-tooltip::before {
+  right: auto;
+  left: 50%;
+  top: auto;
+  bottom: 100%;
+  transform: translateX(-50%);
+  border-right-color: transparent;
+  border-bottom-color: var(--tarnished-gold);
 }

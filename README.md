@@ -13,7 +13,7 @@ npm run build   # production build into dist/
 
 ## Custom artwork
 
-Pieces are drawn as placeholder tokens. Drop PNGs named `{color}-{type}.png` (for example `red-spy.png`, `blue-king.png`) into `public/pieces/` and they replace the matching tokens.
+Pieces are drawn as placeholder tokens. Drop images named `{color}-{type}.webp` (for example `red-spy.webp`, `blue-king.webp`) into `public/pieces/` and they replace the matching tokens.
 
 Types: pikeman, elephant, musketeer, bowman, healer, spy, knight, cannon, swordman, general, queen, king.
 
