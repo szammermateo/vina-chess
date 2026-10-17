@@ -45,15 +45,6 @@ export function renderTournamentHub(container: HTMLElement) {
                 ? `Phase 2: Base Defense & Conquest (Days 8–${totalDays})`
                 : `Season Lockout (Last 5 Days: Days ${lockoutStartDay}–${totalDays})`
           }</div>
-          
-          <!-- Simulation Day Changer for Testing -->
-          <div class="sim-day-selector">
-            <label for="sim-day-slider">Simulate Season Day: <strong id="sim-day-val">${tournament.currentDay}</strong> / ${totalDays}</label>
-            <input type="range" id="sim-day-slider" min="1" max="${totalDays}" value="${tournament.currentDay}" />
-            <button class="btn btn-xs btn-outline" id="btn-sync-today" style="margin-top: 6px; font-size: 11px;">
-              🔄 Sync to Real Calendar (Day ${new Date().getDate()})
-            </button>
-          </div>
         </div>
       </div>
 
@@ -282,20 +273,6 @@ export function renderTournamentHub(container: HTMLElement) {
     </div>
   `;
 
-  // Attach slider & sync button
-  const simSlider = container.querySelector<HTMLInputElement>('#sim-day-slider');
-  const simVal = container.querySelector<HTMLElement>('#sim-day-val');
-  simSlider?.addEventListener('input', () => {
-    const day = Number(simSlider.value);
-    if (simVal) simVal.textContent = String(day);
-    metagame.setSeasonDay(day);
-    renderTournamentHub(container);
-  });
-
-  container.querySelector('#btn-sync-today')?.addEventListener('click', () => {
-    metagame.syncSeasonDayToToday();
-    renderTournamentHub(container);
-  });
 
   // Solo signup
   container.querySelector('#btn-solo-signup')?.addEventListener('click', () => {

@@ -14,18 +14,48 @@ export function renderMonetizationStore(container: HTMLElement) {
       <!-- Wallet Balance Bar -->
       <div class="store-wallet-bar">
         <div class="wallet-left">
-          <span class="coin-icon">💰</span>
+          <div class="coin-icon-wrapper">
+            <span class="coin-icon">💰</span>
+          </div>
           <div class="wallet-text">
-            <span class="w-label">YOUR GAME COIN BALANCE</span>
-            <span class="w-balance">${user.gameCoins.toFixed(2)} Coins <small>($${user.gameCoins.toFixed(2)} USD)</small></span>
+            <div class="w-label">YOUR GAME COIN BALANCE</div>
+            <div class="w-balance">
+              <span class="w-balance-num">${user.gameCoins.toFixed(2)}</span>
+              <span class="w-balance-currency">COINS</span>
+              <span class="w-balance-sub">($${user.gameCoins.toFixed(2)} USD)</span>
+            </div>
           </div>
         </div>
         <div class="wallet-vip-status">
-          <span class="w-label">CURRENT VIP STATUS</span>
-          <span class="vip-badge-lg vip-${user.vipTier}">${VIP_PLANS[user.vipTier].name}</span>
+          <div class="w-label">CURRENT VIP STATUS</div>
+          <div class="vip-status-card vip-${user.vipTier}">
+            <span class="vip-status-icon">${
+              user.vipTier === 'free'
+                ? '🛡️'
+                : user.vipTier === 'vip_1'
+                ? '🥈'
+                : user.vipTier === 'vip_2'
+                ? '👑'
+                : '✨'
+            }</span>
+            <div class="vip-status-info">
+              <span class="vip-status-tier">${VIP_PLANS[user.vipTier].name}</span>
+              <span class="vip-status-sub">${
+                user.vipTier === 'free'
+                  ? 'Base Player (Upgrade Below)'
+                  : user.vipTier === 'vip_1'
+                  ? 'Solo Champion Active'
+                  : user.vipTier === 'vip_2'
+                  ? 'Guild Commander Active'
+                  : 'Guild Immortality Active'
+              }</span>
+            </div>
+            <span class="vip-status-dot" title="Active Account Status"></span>
+          </div>
         </div>
         <div class="wallet-actions">
           <button class="btn btn-gold" id="btn-quick-buy-coins">➕ Deposit Coins ($1 = 1 Coin)</button>
+          <button class="btn btn-outline btn-xs" id="btn-reset-coins" style="font-size: 11px;">🔄 Reset Coins to 0</button>
         </div>
       </div>
 
@@ -258,17 +288,54 @@ export function renderMonetizationStore(container: HTMLElement) {
     </div>
   `;
 
-  // Attach coin buy handlers
+  // Reset coins to 0
+  container.querySelector('#btn-reset-coins')?.addEventListener('click', () => {
+    showStoreConfirmDialog({
+      title: 'Reset Balance to 0',
+      icon: '🔄',
+      itemName: 'Account Game Coins',
+      costText: 'Free (Testing Reset)',
+      userBalance: user.gameCoins,
+      description: 'Are you sure you want to clear your coin balance back to 0.00 Coins?',
+      confirmLabel: 'Clear to 0.00',
+      confirmClass: 'btn-danger',
+      onConfirm: () => {
+        metagame.resetCoins();
+        renderMonetizationStore(container);
+      },
+    });
+  });
+
+  // Attach coin buy handlers with confirmation
+  const coinPackLabels: Record<number, string> = {
+    20: '20 Coins (Minimum Pack)',
+    50: '50 Coins (Solo Champion Pack)',
+    100: '100 Coins (Guild Starter Pack)',
+    300: '300 Coins (VIP 3 Immortal Pack)',
+  };
+
   container.querySelectorAll('.coin-pack-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const amount = Number(btn.getAttribute('data-coins')!);
-      try {
-        metagame.buyCoins(amount);
-        alert(`Successfully deposited ${amount} Game Coins ($${amount} USD)!`);
-        renderMonetizationStore(container);
-      } catch (err: any) {
-        alert(err.message);
-      }
+      const packName = coinPackLabels[amount] || `${amount} Game Coins`;
+      showStoreConfirmDialog({
+        title: 'Confirm Coin Deposit',
+        icon: '🪙',
+        itemName: packName,
+        costText: `$${amount} USD`,
+        userBalance: user.gameCoins,
+        description: `This purchase will deposit ${amount} Game Coins ($${amount} USD) into your account balance.`,
+        confirmLabel: `Deposit ${amount} Coins`,
+        confirmClass: 'btn-gold',
+        onConfirm: () => {
+          try {
+            metagame.buyCoins(amount);
+            renderMonetizationStore(container);
+          } catch (err: any) {
+            alert(err.message);
+          }
+        },
+      });
     });
   });
 
@@ -277,40 +344,88 @@ export function renderMonetizationStore(container: HTMLElement) {
     const input = prompt('Enter Game Coins to purchase ($1 = 1 coin, min 20):', '50');
     if (!input) return;
     const num = Number(input);
-    try {
-      metagame.buyCoins(num);
-      alert(`Deposited ${num} Game Coins!`);
-      renderMonetizationStore(container);
-    } catch (err: any) {
-      alert(err.message);
+    if (isNaN(num) || num < 20) {
+      alert('Minimum coin deposit is 20 coins ($20 USD).');
+      return;
     }
-  });
-
-  // Attach VIP Upgrade handlers
-  container.querySelectorAll('.btn-upgrade-vip').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const tier = btn.getAttribute('data-tier') as VIPTier;
-      try {
-        metagame.upgradeVIPTier(tier);
-        alert(`Subscribed to ${VIP_PLANS[tier].name}!`);
-        renderMonetizationStore(container);
-      } catch (err: any) {
-        alert(err.message);
-      }
+    showStoreConfirmDialog({
+      title: 'Confirm Custom Coin Deposit',
+      icon: '🪙',
+      itemName: `${num} Game Coins`,
+      costText: `$${num} USD`,
+      userBalance: user.gameCoins,
+      description: `Confirm depositing ${num} Game Coins ($${num} USD) into your balance.`,
+      confirmLabel: `Deposit ${num} Coins`,
+      confirmClass: 'btn-gold',
+      onConfirm: () => {
+        try {
+          metagame.buyCoins(num);
+          renderMonetizationStore(container);
+        } catch (err: any) {
+          alert(err.message);
+        }
+      },
     });
   });
 
-  // Attach ability buy handlers
+  // Attach VIP Upgrade handlers with confirmation
+  container.querySelectorAll('.btn-upgrade-vip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tier = btn.getAttribute('data-tier') as VIPTier;
+      const plan = VIP_PLANS[tier];
+      if (!plan) return;
+      showStoreConfirmDialog({
+        title: 'Confirm VIP Subscription',
+        icon: tier === 'vip_3' ? '✨' : tier === 'vip_2' ? '👑' : '💎',
+        itemName: plan.name,
+        costText: `${plan.priceMonthly} Game Coins ($${plan.priceMonthly} USD/mo)`,
+        userBalance: user.gameCoins,
+        description: `Upgrading to ${plan.name} will deduct ${plan.priceMonthly} Game Coins and activate your tier privileges immediately.`,
+        confirmLabel: `Subscribe (${plan.priceMonthly} Coins)`,
+        confirmClass: tier === 'vip_3' ? 'btn-gold' : 'btn-primary',
+        onConfirm: () => {
+          try {
+            metagame.upgradeVIPTier(tier);
+            renderMonetizationStore(container);
+          } catch (err: any) {
+            alert(err.message);
+          }
+        },
+      });
+    });
+  });
+
+  // Attach ability buy handlers with confirmation
+  const abilityDetails: Record<string, { name: string; price: number; icon: string; desc: string }> = {
+    rolex: { name: 'Rolex Watch (20 Uses)', price: 20, icon: '⌚', desc: 'Pauses game for 10 minutes. Usable up to 20 times.' },
+    golden_rolex: { name: 'Golden Rolex (20 Uses)', price: 75, icon: '👑⌚', desc: 'Applies to all ally members or pauses up to 200 times.' },
+    holy_grail: { name: 'Holy Grail (20 Uses)', price: 45, icon: '🏆', desc: 'Revives Queen, General, or Healer on any empty square.' },
+    ring_of_richard: { name: 'Ring of Richard the Lion Hearted (20 Uses)', price: 50, icon: '💍', desc: 'King summons Queen adjacent once per game.' },
+    sword_of_justice: { name: 'Sword of Justice (20 Uses)', price: 60, icon: '🗡️', desc: 'Queen takes down up to 2 targets per turn.' },
+  };
+
   container.querySelectorAll('.btn-buy-ability').forEach((btn) => {
     btn.addEventListener('click', () => {
       const itemKey = btn.getAttribute('data-item')!;
-      try {
-        metagame.buyItem(itemKey);
-        alert('Artifact purchased and added to inventory (20 uses)!');
-        renderMonetizationStore(container);
-      } catch (err: any) {
-        alert(err.message);
-      }
+      const info = abilityDetails[itemKey] || { name: itemKey, price: 20, icon: '⚔️', desc: 'Battlefield Tactical Artifact' };
+      showStoreConfirmDialog({
+        title: 'Confirm Artifact Purchase',
+        icon: info.icon,
+        itemName: info.name,
+        costText: `${info.price} Game Coins ($${info.price} USD)`,
+        userBalance: user.gameCoins,
+        description: info.desc,
+        confirmLabel: `Buy (${info.price} Coins)`,
+        confirmClass: 'btn-gold',
+        onConfirm: () => {
+          try {
+            metagame.buyItem(itemKey);
+            renderMonetizationStore(container);
+          } catch (err: any) {
+            alert(err.message);
+          }
+        },
+      });
     });
   });
 
@@ -334,4 +449,105 @@ export function renderMonetizationStore(container: HTMLElement) {
       }
     });
   });
+}
+
+interface ConfirmDialogOptions {
+  title: string;
+  icon?: string;
+  itemName: string;
+  costText: string;
+  userBalance?: number;
+  description?: string;
+  confirmLabel?: string;
+  confirmClass?: string;
+  onConfirm: () => void;
+}
+
+function showStoreConfirmDialog(options: ConfirmDialogOptions) {
+  try {
+    document.querySelectorAll('.store-modal-overlay').forEach((el) => el.remove());
+
+    const overlay = document.createElement('div');
+    overlay.className = 'store-modal-overlay';
+    overlay.innerHTML = `
+      <div class="store-modal-card" role="dialog" aria-modal="true">
+        <div class="sm-header">
+          <span class="sm-icon">${options.icon || '🪙'}</span>
+          <h3>${options.title}</h3>
+        </div>
+        <div class="sm-body">
+          <div class="sm-item-row">
+            <span class="sm-label">Item / Package:</span>
+            <strong class="sm-val">${options.itemName}</strong>
+          </div>
+          <div class="sm-item-row">
+            <span class="sm-label">Price / Cost:</span>
+            <strong class="sm-val text-gold">${options.costText}</strong>
+          </div>
+          ${
+            options.userBalance !== undefined
+              ? `
+                <div class="sm-item-row">
+                  <span class="sm-label">Your Balance:</span>
+                  <span class="sm-val">${options.userBalance.toFixed(2)} Coins</span>
+                </div>
+              `
+              : ''
+          }
+          ${
+            options.description
+              ? `<p class="sm-desc">${options.description}</p>`
+              : ''
+          }
+        </div>
+        <div class="sm-actions">
+          <button class="btn btn-outline sm-btn-cancel" type="button">Cancel</button>
+          <button class="btn ${options.confirmClass || 'btn-gold'} sm-btn-confirm" type="button">
+            ${options.confirmLabel || 'Confirm Purchase'}
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(overlay);
+
+    const close = () => {
+      overlay.remove();
+    };
+
+    overlay.querySelector('.sm-btn-cancel')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      close();
+    });
+
+    overlay.querySelector('.store-modal-card')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+
+    overlay.addEventListener('click', () => {
+      close();
+    });
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        close();
+        window.removeEventListener('keydown', onKey);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+
+    overlay.querySelector('.sm-btn-confirm')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      close();
+      options.onConfirm();
+    });
+  } catch {
+    // Native fallback
+    const confirmed = window.confirm(
+      `${options.title}\n\nItem: ${options.itemName}\nPrice: ${options.costText}\n\nDo you want to proceed with this purchase?`
+    );
+    if (confirmed) {
+      options.onConfirm();
+    }
+  }
 }

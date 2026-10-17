@@ -174,25 +174,29 @@ export class MetagameStore {
       const t = localStorage.getItem('vina_metagame_tournament');
       const r = localStorage.getItem('vina_metagame_regions');
       const c = localStorage.getItem('vina_metagame_chat');
-      if (u) this.user = JSON.parse(u);
+      if (u) {
+        this.user = JSON.parse(u);
+        const coinsResetKey = 'vina_coins_reset_zero_clear295';
+        if (!localStorage.getItem(coinsResetKey)) {
+          this.user.gameCoins = 0.00;
+          localStorage.setItem(coinsResetKey, 'true');
+          this.saveToStorage();
+        }
+      }
       if (g) this.guild = JSON.parse(g);
       if (gl) this.allGuilds = JSON.parse(gl);
       if (t) {
         const parsedT: TournamentSeason = JSON.parse(t);
         const actualDefaults = getCurrentSeasonDefaults();
-        const isSimulating = localStorage.getItem('vina_metagame_is_simulating_day') === 'true';
-        if (parsedT.id !== actualDefaults.id || !isSimulating) {
-          this.tournament = {
-            ...actualDefaults,
-            totalSpotsFilled: parsedT.totalSpotsFilled || 0,
-          };
-        } else {
-          this.tournament = {
-            ...actualDefaults,
-            ...parsedT,
-            totalDays: actualDefaults.totalDays,
-          };
-        }
+        this.tournament = {
+          ...actualDefaults,
+          totalSpotsFilled: parsedT.totalSpotsFilled || 0,
+        };
+        try {
+          if (typeof localStorage !== 'undefined') {
+            localStorage.removeItem('vina_metagame_is_simulating_day');
+          }
+        } catch {}
       }
       if (r) {
         const parsed: MapRegion[] = JSON.parse(r);
@@ -373,6 +377,13 @@ export class MetagameStore {
     if (amountUSD < 20) throw new Error('Minimum coin purchase is 20 coins ($20).');
     this.user.gameCoins += amountUSD;
     this.addChatMessage('global', 'System', '🌐', `💰 ${this.user.username} deposited ${amountUSD} Game Coins.`, true);
+    this.saveToStorage();
+    this.notify();
+  }
+
+  public resetCoins() {
+    this.user.gameCoins = 0.00;
+    this.saveToStorage();
     this.notify();
   }
 
@@ -415,11 +426,6 @@ export class MetagameStore {
       this.tournament.lateSignupsAllowed = false;
       this.tournament.lateSignupsNotice = 'Late sign-ups are CLOSED for the final 5 days. Please sign up for next month!';
     }
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('vina_metagame_is_simulating_day', 'true');
-      }
-    } catch {}
     this.saveToStorage();
     this.notify();
   }
