@@ -46,7 +46,7 @@ export function renderWorldMap(container: HTMLElement, onSelectRegionForMatch?: 
             <span class="badge ${tournament.phase === 'phase_2_conquest' ? 'badge-gold' : 'badge-blue'}">
               ${tournament.phase === 'phase_1_qualification' ? 'Phase 1: Free-For-All' : tournament.phase === 'phase_2_conquest' ? 'Phase 2: Base Defense & Conquest' : 'Season Lockout'}
             </span>
-            &bull; Day ${tournament.currentDay}/30
+            &bull; Day ${tournament.currentDay}/${tournament.totalDays || 30}
           </p>
         </div>
         <div class="map-stats-chips">

@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="100%" height="100%" class="treasure-chest-svg" role="img" aria-label="Treasure Chest">
+  <defs>
+    <!-- Wood body linear gradient -->
+    <linearGradient id="tcWoodBody" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#934d26"/>
+      <stop offset="35%" stop-color="#733816"/>
+      <stop offset="70%" stop-color="#5a290d"/>
+      <stop offset="100%" stop-color="#3b1704"/>
+    </linearGradient>
+
+    <!-- Wood arched lid linear gradient -->
+    <linearGradient id="tcWoodLid" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#c16a35"/>
+      <stop offset="25%" stop-color="#a05224"/>
+      <stop offset="65%" stop-color="#7b3b14"/>
+      <stop offset="100%" stop-color="#542308"/>
+    </linearGradient>
+
+    <!-- Gold metallic strapping gradient -->
+    <linearGradient id="tcGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffe680"/>
+      <stop offset="25%" stop-color="#f5c236"/>
+      <stop offset="60%" stop-color="#d49416"/>
+      <stop offset="85%" stop-color="#ab6b07"/>
+      <stop offset="100%" stop-color="#7e4a00"/>
+    </linearGradient>
+
+    <!-- Gold highlight sheen -->
+    <linearGradient id="tcGoldHighlight" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.8"/>
+      <stop offset="50%" stop-color="#ffe680" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#f5c236" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Iron base lock plate -->
+    <linearGradient id="tcLock" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fff5a6"/>
+      <stop offset="40%" stop-color="#f3c233"/>
+      <stop offset="100%" stop-color="#945f06"/>
+    </linearGradient>
+
+    <!-- Drop shadow for the chest -->
+    <filter id="tcDropShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="2.5" stdDeviation="2" flood-color="#000000" flood-opacity="0.6"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#tcDropShadow)">
+    <!-- Cast Ground Shadow -->
+    <ellipse cx="32" cy="57" rx="25" ry="4.5" fill="rgba(0,0,0,0.4)"/>
+
+    <!-- Chest Lower Box / Body -->
+    <path d="M7 29 H57 V49 C57 53.5 53.5 57 49 57 H15 C10.5 57 7 53.5 7 49 Z" fill="url(#tcWoodBody)"/>
+
+    <!-- Horizontal wood plank seams on body -->
+    <line x1="7" y1="38" x2="57" y2="38" stroke="#2a0f02" stroke-width="1.2" stroke-opacity="0.85"/>
+    <line x1="7" y1="47" x2="57" y2="47" stroke="#2a0f02" stroke-width="1.2" stroke-opacity="0.85"/>
+
+    <!-- Inside glowing chest crack / gold trim seam -->
+    <line x1="7" y1="29" x2="57" y2="29" stroke="#ffeb7a" stroke-width="1" stroke-opacity="0.5"/>
+
+    <!-- Chest Barrel-Curved Lid -->
+    <path d="M5 27 C5 16 16 9 32 9 C48 9 59 16 59 27 C59 28.5 57.5 30 55 30 H9 C6.5 30 5 28.5 5 27 Z" fill="url(#tcWoodLid)"/>
+
+    <!-- Lid curved top highlight -->
+    <path d="M11 23 C15 15 23 11 32 11 C41 11 49 15 53 23" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="1.8" stroke-linecap="round"/>
+
+    <!-- Gold Trim / Lip separating Lid and Body -->
+    <rect x="4.5" y="26.5" width="55" height="4.5" rx="1.8" fill="url(#tcGold)"/>
+    <rect x="5.5" y="27" width="53" height="1.2" rx="0.6" fill="url(#tcGoldHighlight)"/>
+
+    <!-- Left & Right Gold Corner Brackets (Bottom) -->
+    <path d="M7 45 H13 V57 H15 C10.5 57 7 53.5 7 49 Z" fill="url(#tcGold)"/>
+    <path d="M57 45 H51 V57 H49 C53.5 57 57 53.5 57 49 Z" fill="url(#tcGold)"/>
+
+    <!-- Vertical Gold Straps on Body -->
+    <rect x="15" y="30.5" width="6.5" height="26.5" fill="url(#tcGold)"/>
+    <rect x="42.5" y="30.5" width="6.5" height="26.5" fill="url(#tcGold)"/>
+
+    <!-- Vertical Gold Straps on Curved Lid -->
+    <path d="M15 10.5 C16 15 16.5 21 15 27 H21.5 C21.5 21 21 15 20.5 10.5 Z" fill="url(#tcGold)"/>
+    <path d="M42.5 10.5 C43 15 43 21 42.5 27 H49 C48.5 21 48 15 48 10.5 Z" fill="url(#tcGold)"/>
+
+    <!-- Gold Studs / Rivets (Top to Bottom on Straps) -->
+    <!-- Left Strap Rivets -->
+    <circle cx="18.25" cy="14" r="1.1" fill="#fff9c4"/>
+    <circle cx="18.25" cy="14" r="1.1" fill="none" stroke="#7e4a00" stroke-width="0.3"/>
+    <circle cx="18.25" cy="22" r="1.1" fill="#fff9c4"/>
+    <circle cx="18.25" cy="22" r="1.1" fill="none" stroke="#7e4a00" stroke-width="0.3"/>
+    <circle cx="18.25" cy="35" r="1.1" fill="#fff9c4"/>
+    <circle cx="18.25" cy="35" r="1.1" fill="none" stroke="#7e4a00" stroke-width="0.3"/>
+    <circle cx="18.25" cy="43" r="1.1" fill="#fff9c4"/>
+    <circle cx="18.25" cy="43" r="1.1" fill="none" stroke="#7e4a00" stroke-width="0.3"/>
+    <circle cx="18.25" cy="51" r="1.1" fill="#fff9c4"/>
+    <circle cx="18.25" cy="51" r="1.1" fill="none" stroke="#7e4a00" stroke-width="0.3"/>
+
+    <!-- Right Strap Rivets -->
+    <circle cx="45.75" cy="14" r="1.1" fill="#fff9c4"/>
+    <circle cx="45.75" cy="14" r="1.1" fill="none" stroke="#7e4a00" stroke-width="0.3"/>
+    <circle cx="45.75" cy="22" r="1.1" fill="#fff9c4"/>
+    <circle cx="45.75" cy="22" r="1.1" fill="none" stroke="#7e4a00" stroke-width="0.3"/>
+    <circle cx="45.75" cy="35" r="1.1" fill="#fff9c4"/>
+    <circle cx="45.75" cy="35" r="1.1" fill="none" stroke="#7e4a00" stroke-width="0.3"/>
+    <circle cx="45.75" cy="43" r="1.1" fill="#fff9c4"/>
+    <circle cx="45.75" cy="43" r="1.1" fill="none" stroke="#7e4a00" stroke-width="0.3"/>
+    <circle cx="45.75" cy="51" r="1.1" fill="#fff9c4"/>
+    <circle cx="45.75" cy="51" r="1.1" fill="none" stroke="#7e4a00" stroke-width="0.3"/>
+
+    <!-- Center Gold Latch / Lock Plate (Hasp) -->
+    <path d="M26 24 H38 V33 C38 36.5 35.5 39 32 39 C28.5 39 26 36.5 26 33 Z" fill="url(#tcLock)" stroke="#7e4a00" stroke-width="0.8"/>
+    <!-- Lock plate inner chamfer -->
+    <path d="M27.5 25.5 H36.5 V32 C36.5 34.5 34.5 37 32 37 C29.5 37 27.5 34.5 27.5 32 Z" fill="none" stroke="rgba(255,255,255,0.4)" stroke-width="0.6"/>
+
+    <!-- Keyhole -->
+    <circle cx="32" cy="31" r="2" fill="#200d02"/>
+    <polygon points="31,31.5 33,31.5 33.5,35.5 30.5,35.5" fill="#200d02"/>
+
+    <!-- Shiny Star Gleam on Lock Corner -->
+    <polygon points="38,22 39.5,24 41.5,24 40,25.5 40.8,27.5 39,26.2 37.2,27.5 38,25.5 36.5,24 38.5,24" fill="#ffffff" opacity="0.95"/>
+    <circle cx="39" cy="24.8" r="0.8" fill="#fff9c4"/>
+  </g>
+</svg>

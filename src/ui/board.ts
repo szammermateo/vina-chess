@@ -128,7 +128,8 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
         </div>
 
         <div class="sideboard-section">
-          <label class="mode">Game mode
+          <label class="mode" for="mode">
+            <span class="mode-label">Game Mode</span>
             <select id="mode">
               <option value="capture">Capture the King</option>
               <option value="checkmate">Checkmate</option>
@@ -511,7 +512,10 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
     for (const color of ['red', 'blue'] as const) {
       const row = document.createElement('div');
       row.className = 'captured-row';
-      row.append(`${cap(color)} took: `);
+      const label = document.createElement('span');
+      label.className = `captured-label captured-label-${color}`;
+      label.textContent = `${cap(color)} took:`;
+      row.append(label);
       for (const p of state.captured[color]) {
         const s = document.createElement('span');
         s.className = `mini mini-portrait piece-${p.color}`;
@@ -521,7 +525,13 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
       }
       capturedEl.append(row);
     }
-    revivesEl.textContent = `Healer revives left – Red: ${state.revivesLeft.red}, Blue: ${state.revivesLeft.blue}`;
+    revivesEl.innerHTML = `
+      <span class="revives-label">Healer Revives Left</span>
+      <span class="revives-tally">
+        <span class="revive-pill revive-red">Red: <strong>${state.revivesLeft.red}</strong></span>
+        <span class="revive-pill revive-blue">Blue: <strong>${state.revivesLeft.blue}</strong></span>
+      </span>
+    `;
     historyEl.replaceChildren();
     for (const rec of state.history) {
       const li = document.createElement('li');

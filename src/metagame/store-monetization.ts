@@ -196,7 +196,7 @@ export function renderMonetizationStore(container: HTMLElement) {
       <!-- User Inventory & Webmaster Cashout -->
       <div class="card inventory-cashout-card">
         <div class="ic-header">
-          <h3>🎒 Your In-Game Inventory & Webmaster Cashout</h3>
+          <h3><img src="/treasure-chest.svg" class="treasure-chest-emoji" alt="Treasure Chest" /> Your In-Game Inventory & Webmaster Cashout</h3>
           <span class="chip">${user.inventory.length} Artifacts Owned</span>
         </div>
         <p class="card-desc">Redeem remaining ability uses back into real money via Webmaster wire/PayPal:</p>
@@ -206,7 +206,7 @@ export function renderMonetizationStore(container: HTMLElement) {
             user.inventory.length === 0
               ? `
                 <div class="empty-list-placeholder">
-                  <span class="elp-icon">🎒</span>
+                  <span class="elp-icon"><img src="/treasure-chest.svg" class="treasure-chest-emoji-lg" alt="Treasure Chest" /></span>
                   <p><strong>Your Tactical Armory is Empty!</strong></p>
                   <p class="elp-sub">Purchase tactical abilities above (Rolex, Holy Grail, Ring of Richard, Sword of Justice) to equip your army.</p>
                 </div>

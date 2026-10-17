@@ -13,6 +13,7 @@ import {
   InventoryItem,
   MapRegion,
   PlayerProfile,
+  TournamentPhase,
   TournamentSeason,
   VIPTier,
   VIP_PLANS,
@@ -39,20 +40,61 @@ const FRESH_USER: PlayerProfile = {
   inventory: [],
 };
 
-const FRESH_TOURNAMENT: TournamentSeason = {
-  id: 'season_2026_10',
-  title: 'Vina World Championship 2026 - Season 10',
-  currentDay: 1, // Season starts fresh at Day 1
-  phase: 'phase_1_qualification',
-  phase1DaysLeft: 6,
-  phase2DaysLeft: 20,
-  lateSignupsAllowed: true,
-  lateSignupsNotice: 'Phase 1: Free-for-all qualification phase. Top 32 advance.',
-  totalSpotsFilled: 0,
-  requiredSpots: 32,
-  grandPrizeUSD: 1500,
-  soloPrizeUSD: 200,
-};
+export function getDaysInCurrentMonth(d = new Date()): number {
+  return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+}
+
+export function getCurrentSeasonDefaults(d = new Date()): TournamentSeason {
+  const year = d.getFullYear();
+  const month = d.getMonth() + 1; // 1-12
+  const monthStr = month < 10 ? `0${month}` : `${month}`;
+  const monthName = d.toLocaleString('en-US', { month: 'long' });
+  const totalDays = new Date(year, month, 0).getDate();
+  const currentDay = d.getDate();
+  const lockoutStart = totalDays - 4; // last 5 days (e.g. Days 27-31 in 31-day month, Days 26-30 in 30-day month)
+
+  let phase: TournamentPhase = 'phase_1_qualification';
+  let phase1DaysLeft = 0;
+  let phase2DaysLeft = 0;
+  let lateSignupsAllowed = true;
+  let lateSignupsNotice = '';
+
+  if (currentDay <= 7) {
+    phase = 'phase_1_qualification';
+    phase1DaysLeft = 7 - currentDay;
+    phase2DaysLeft = totalDays - 7;
+    lateSignupsAllowed = true;
+    lateSignupsNotice = 'Phase 1: Free-for-all qualification phase. Top 32 advance.';
+  } else if (currentDay < lockoutStart) {
+    phase = 'phase_2_conquest';
+    phase1DaysLeft = 0;
+    phase2DaysLeft = totalDays - currentDay;
+    lateSignupsAllowed = true;
+    lateSignupsNotice = `Phase 2: Base map defense & conquest. Late signups open through Day ${lockoutStart - 1}.`;
+  } else {
+    phase = 'season_lockout';
+    phase1DaysLeft = 0;
+    phase2DaysLeft = totalDays - currentDay;
+    lateSignupsAllowed = false;
+    lateSignupsNotice = 'Late sign-ups are CLOSED for the final 5 days. Please sign up for next month!';
+  }
+
+  return {
+    id: `season_${year}_${monthStr}`,
+    title: `Vina World Championship ${year} - Season ${month} (${monthName})`,
+    currentDay,
+    totalDays,
+    phase,
+    phase1DaysLeft,
+    phase2DaysLeft,
+    lateSignupsAllowed,
+    lateSignupsNotice,
+    totalSpotsFilled: 0,
+    requiredSpots: 32,
+    grandPrizeUSD: 1500,
+    soloPrizeUSD: 200,
+  };
+}
 
 const FRESH_CHAT: ChatMessage[] = [];
 
@@ -70,7 +112,7 @@ export class MetagameStore {
     this.user = { ...FRESH_USER, inventory: [] };
     this.guild = null;
     this.allGuilds = [];
-    this.tournament = { ...FRESH_TOURNAMENT };
+    this.tournament = getCurrentSeasonDefaults();
     this.regions = FRESH_MAP_REGIONS.map((r) => ({ ...r }));
     this.chat = [...FRESH_CHAT];
     this.loadFromStorage();
@@ -92,7 +134,7 @@ export class MetagameStore {
     this.user = { ...FRESH_USER, inventory: [] };
     this.guild = null;
     this.allGuilds = [];
-    this.tournament = { ...FRESH_TOURNAMENT };
+    this.tournament = getCurrentSeasonDefaults();
     this.regions = FRESH_MAP_REGIONS.map((r) => ({ ...r }));
     this.chat = [...FRESH_CHAT];
     this.activeMatchHUD = null;
@@ -122,9 +164,9 @@ export class MetagameStore {
       const version = localStorage.getItem('vina_metagame_version');
       const u = localStorage.getItem('vina_metagame_user');
       // If unversioned or prior version, reset to clean state initially
-      if (version !== 'v7_precise_node_coordinates' || (u && (JSON.parse(u).id === 'usr_me' || JSON.parse(u).id === 'usr_recruit'))) {
+      if (version !== 'v8_calendar_month_accuracy' || (u && (JSON.parse(u).id === 'usr_me' || JSON.parse(u).id === 'usr_recruit'))) {
         this.resetAllToFresh();
-        localStorage.setItem('vina_metagame_version', 'v7_precise_node_coordinates');
+        localStorage.setItem('vina_metagame_version', 'v8_calendar_month_accuracy');
         return;
       }
       const g = localStorage.getItem('vina_metagame_guild');
@@ -135,7 +177,23 @@ export class MetagameStore {
       if (u) this.user = JSON.parse(u);
       if (g) this.guild = JSON.parse(g);
       if (gl) this.allGuilds = JSON.parse(gl);
-      if (t) this.tournament = JSON.parse(t);
+      if (t) {
+        const parsedT: TournamentSeason = JSON.parse(t);
+        const actualDefaults = getCurrentSeasonDefaults();
+        const isSimulating = localStorage.getItem('vina_metagame_is_simulating_day') === 'true';
+        if (parsedT.id !== actualDefaults.id || !isSimulating) {
+          this.tournament = {
+            ...actualDefaults,
+            totalSpotsFilled: parsedT.totalSpotsFilled || 0,
+          };
+        } else {
+          this.tournament = {
+            ...actualDefaults,
+            ...parsedT,
+            totalDays: actualDefaults.totalDays,
+          };
+        }
+      }
       if (r) {
         const parsed: MapRegion[] = JSON.parse(r);
         // Ensure names, coordinates, and metadata reflect the reverted authentic territory names
@@ -335,26 +393,55 @@ export class MetagameStore {
 
   // --- Tournament Actions & Rules ---
   public setSeasonDay(day: number) {
-    this.tournament.currentDay = Math.max(1, Math.min(30, day));
+    const totalDays = this.tournament.totalDays || getDaysInCurrentMonth();
+    this.tournament.currentDay = Math.max(1, Math.min(totalDays, day));
+    const lockoutStart = totalDays - 4; // last 5 days
     if (this.tournament.currentDay <= 7) {
       this.tournament.phase = 'phase_1_qualification';
       this.tournament.phase1DaysLeft = 7 - this.tournament.currentDay;
-      this.tournament.phase2DaysLeft = 20;
+      this.tournament.phase2DaysLeft = totalDays - 7;
       this.tournament.lateSignupsAllowed = true;
       this.tournament.lateSignupsNotice = 'Phase 1: Free-for-all qualification phase. Top 32 advance.';
-    } else if (this.tournament.currentDay <= 25) {
+    } else if (this.tournament.currentDay < lockoutStart) {
       this.tournament.phase = 'phase_2_conquest';
       this.tournament.phase1DaysLeft = 0;
-      this.tournament.phase2DaysLeft = 28 - this.tournament.currentDay;
+      this.tournament.phase2DaysLeft = totalDays - this.tournament.currentDay;
       this.tournament.lateSignupsAllowed = true;
-      this.tournament.lateSignupsNotice = 'Phase 2: Base map defense & conquest. Late signups open (7 days to win a map).';
+      this.tournament.lateSignupsNotice = `Phase 2: Base map defense & conquest. Late signups open through Day ${lockoutStart - 1}.`;
     } else {
       this.tournament.phase = 'season_lockout';
       this.tournament.phase1DaysLeft = 0;
-      this.tournament.phase2DaysLeft = 30 - this.tournament.currentDay;
+      this.tournament.phase2DaysLeft = totalDays - this.tournament.currentDay;
       this.tournament.lateSignupsAllowed = false;
       this.tournament.lateSignupsNotice = 'Late sign-ups are CLOSED for the final 5 days. Please sign up for next month!';
     }
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('vina_metagame_is_simulating_day', 'true');
+      }
+    } catch {}
+    this.saveToStorage();
+    this.notify();
+  }
+
+  public syncSeasonDayToToday() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('vina_metagame_is_simulating_day');
+      }
+    } catch {}
+    const defaults = getCurrentSeasonDefaults();
+    this.tournament = {
+      ...this.tournament,
+      currentDay: defaults.currentDay,
+      totalDays: defaults.totalDays,
+      phase: defaults.phase,
+      phase1DaysLeft: defaults.phase1DaysLeft,
+      phase2DaysLeft: defaults.phase2DaysLeft,
+      lateSignupsAllowed: defaults.lateSignupsAllowed,
+      lateSignupsNotice: defaults.lateSignupsNotice,
+    };
+    this.saveToStorage();
     this.notify();
   }
 

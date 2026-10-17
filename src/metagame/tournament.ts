@@ -11,6 +11,11 @@ export function renderTournamentHub(container: HTMLElement) {
   const tournament = metagame.getTournament();
   const regions = metagame.getRegions();
 
+  const totalDays = tournament.totalDays || 31;
+  const lockoutStartDay = totalDays - 4; // Last 5 days of the month
+  const lateSignupsEndDay = lockoutStartDay - 1; // Last day late signups are open
+  const phase2RemainingDays = totalDays - 7; // Days 8 through end of month
+
   const claimedRegions = regions.filter((r) => r.currentOwnerType !== 'neutral');
 
   container.innerHTML = `
@@ -32,13 +37,22 @@ export function renderTournamentHub(container: HTMLElement) {
         </div>
         <div class="hero-phase-clock">
           <div class="clock-label">CURRENT SEASON PROGRESS</div>
-          <div class="clock-day">DAY ${tournament.currentDay} <small>/ 30</small></div>
-          <div class="clock-phase-tag">${tournament.phase === 'phase_1_qualification' ? 'Phase 1: Free-for-All (Days 1–7)' : tournament.phase === 'phase_2_conquest' ? 'Phase 2: Base Defense & Conquest (Days 8–28)' : 'Season Lockout (Last 5 Days)'}</div>
+          <div class="clock-day">DAY ${tournament.currentDay} <small>/ ${totalDays}</small></div>
+          <div class="clock-phase-tag">${
+            tournament.phase === 'phase_1_qualification'
+              ? 'Phase 1: Free-for-All (Days 1–7)'
+              : tournament.phase === 'phase_2_conquest'
+                ? `Phase 2: Base Defense & Conquest (Days 8–${totalDays})`
+                : `Season Lockout (Last 5 Days: Days ${lockoutStartDay}–${totalDays})`
+          }</div>
           
           <!-- Simulation Day Changer for Testing -->
           <div class="sim-day-selector">
-            <label for="sim-day-slider">Simulate Season Day: <strong id="sim-day-val">${tournament.currentDay}</strong></label>
-            <input type="range" id="sim-day-slider" min="1" max="30" value="${tournament.currentDay}" />
+            <label for="sim-day-slider">Simulate Season Day: <strong id="sim-day-val">${tournament.currentDay}</strong> / ${totalDays}</label>
+            <input type="range" id="sim-day-slider" min="1" max="${totalDays}" value="${tournament.currentDay}" />
+            <button class="btn btn-xs btn-outline" id="btn-sync-today" style="margin-top: 6px; font-size: 11px;">
+              🔄 Sync to Real Calendar (Day ${new Date().getDate()})
+            </button>
           </div>
         </div>
       </div>
@@ -55,19 +69,19 @@ export function renderTournamentHub(container: HTMLElement) {
             <span class="step-status">${tournament.currentDay <= 7 ? '🟢 ACTIVE NOW' : '✅ COMPLETED'}</span>
           </div>
 
-          <div class="phase-step ${tournament.currentDay > 7 && tournament.currentDay <= 28 ? 'current-step' : ''}">
+          <div class="phase-step ${tournament.currentDay > 7 && tournament.currentDay <= totalDays ? 'current-step' : tournament.currentDay > totalDays ? 'completed-step' : ''}">
             <div class="step-num">PHASE 2</div>
-            <div class="step-days">Remaining 20 Days (Days 8–28)</div>
+            <div class="step-days">Remaining ${phase2RemainingDays} Days (Days 8–${totalDays})</div>
             <div class="step-title">Territory Conquest & Defense</div>
             <p class="step-text">Top 32 are assigned a Base Map to defend and launch raids to conquer up to 32 world territories.</p>
-            <span class="step-status">${tournament.currentDay > 7 && tournament.currentDay <= 28 ? '🟢 ACTIVE NOW' : tournament.currentDay > 28 ? '✅ COMPLETED' : '🔒 UPCOMING'}</span>
+            <span class="step-status">${tournament.currentDay > 7 && tournament.currentDay <= totalDays ? '🟢 ACTIVE NOW' : tournament.currentDay > totalDays ? '✅ COMPLETED' : '🔒 UPCOMING'}</span>
           </div>
 
-          <div class="phase-step ${tournament.currentDay >= 26 ? 'current-step' : ''}">
+          <div class="phase-step ${tournament.currentDay >= 8 && tournament.currentDay <= lateSignupsEndDay ? 'current-step' : tournament.currentDay > lateSignupsEndDay ? 'completed-step' : ''}">
             <div class="step-num">LATE SIGN-UPS</div>
-            <div class="step-days">Days 8–25 (Closes Last 5 Days)</div>
+            <div class="step-days">Days 8–${lateSignupsEndDay} (Closes Last 5 Days)</div>
             <div class="step-title">Late Entrant Window</div>
-            <p class="step-text">Late players get 7 days to conquer a map. Registration strictly locks on Day 26–30 for next month.</p>
+            <p class="step-text">Late players get 7 days to conquer a map. Registration strictly locks on Days ${lockoutStartDay}–${totalDays} for next month.</p>
             <span class="step-status ${tournament.lateSignupsAllowed ? 'text-green' : 'text-red'}">
               ${tournament.lateSignupsAllowed ? '🟢 SIGN-UPS PERMITTED' : '⛔ CLOSED FOR THIS MONTH'}
             </span>
@@ -268,13 +282,18 @@ export function renderTournamentHub(container: HTMLElement) {
     </div>
   `;
 
-  // Attach slider
+  // Attach slider & sync button
   const simSlider = container.querySelector<HTMLInputElement>('#sim-day-slider');
   const simVal = container.querySelector<HTMLElement>('#sim-day-val');
   simSlider?.addEventListener('input', () => {
     const day = Number(simSlider.value);
     if (simVal) simVal.textContent = String(day);
     metagame.setSeasonDay(day);
+    renderTournamentHub(container);
+  });
+
+  container.querySelector('#btn-sync-today')?.addEventListener('click', () => {
+    metagame.syncSeasonDayToToday();
     renderTournamentHub(container);
   });
 

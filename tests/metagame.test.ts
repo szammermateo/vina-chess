@@ -65,6 +65,13 @@ describe('Vina Chess Metagame & Rules Expansion', () => {
     tourney = store.getTournament();
     expect(tourney.phase).toBe('season_lockout');
     expect(tourney.lateSignupsAllowed).toBe(false);
+
+    // Initial tournament reflects the real calendar date and total days in month
+    store.syncSeasonDayToToday();
+    const today = store.getTournament();
+    expect(today.currentDay).toBe(new Date().getDate());
+    expect(today.totalDays).toBeGreaterThanOrEqual(28);
+    expect(today.totalDays).toBeLessThanOrEqual(31);
   });
 
   it('elimination triggers when player reaches 3 consecutive losses or 10 total losses', () => {

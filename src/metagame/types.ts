@@ -121,7 +121,8 @@ export type TournamentPhase = 'phase_1_qualification' | 'phase_2_conquest' | 'se
 export interface TournamentSeason {
   id: string;
   title: string;
-  currentDay: number; // 1 to 30
+  currentDay: number; // 1 to totalDays
+  totalDays: number; // e.g. 28, 29, 30, or 31 (days in current month)
   phase: TournamentPhase;
   phase1DaysLeft: number;
   phase2DaysLeft: number;
