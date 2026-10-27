@@ -12,6 +12,7 @@ import { renderTournamentHub } from './metagame/tournament';
 import { MapRegion } from './metagame/types';
 import { renderWorldMap } from './metagame/worldmap';
 import { mountGame } from './ui/board';
+import { music } from './ui/music';
 
 type AppTab = 'arena' | 'map' | 'tournament' | 'guild' | 'social' | 'store';
 
@@ -72,6 +73,11 @@ function initApp() {
       </div>
 
       <div class="nav-user-profile">
+        <button class="music-toggle ${music.isMuted() ? 'muted' : ''}" id="btn-music-toggle"
+          ${music.isAvailable() ? '' : 'disabled'}
+          title="${music.isAvailable() ? (music.isMuted() ? 'Play theme music' : 'Mute theme music') : 'Theme music file not found (public/audio/theme.m4a or theme.mp3)'}">
+          ${music.isMuted() || !music.isAvailable() ? '🔇' : '🎵'}
+        </button>
         <div class="user-chip">
           <span class="u-avatar">${user.avatar}</span>
           <div class="u-meta">
@@ -102,6 +108,10 @@ function initApp() {
 
     navEl.querySelector('#nav-wallet-chip')?.addEventListener('click', () => {
       switchTab('store');
+    });
+
+    navEl.querySelector('#btn-music-toggle')?.addEventListener('click', () => {
+      music.toggle();
     });
   }
 
@@ -282,6 +292,9 @@ function initApp() {
     renderNavbar();
     renderSidebar();
   });
+
+  music.subscribe(renderNavbar);
+  music.init();
 }
 
 initApp();
