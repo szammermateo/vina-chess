@@ -239,6 +239,13 @@ export function isAttacked(board: Board, target: Square, byColor: Color): boolea
       if (!p || p.color !== byColor) continue;
       for (const m of generateMoves(board, { file, rank })) {
         if (sameSquare(m.capture, target) || sameSquare(m.capture2, target)) return true;
+        // A Spy can reach a protected target through a first adjacent capture.
+        if (p.type === 'spy' && m.capture && distance(m.from, m.to) === 1 && distance(m.to, target) === 1) {
+          const after = board.map((row) => [...row]);
+          after[rank][file] = null;
+          after[m.to.rank][m.to.file] = p;
+          if (generateMoves(after, m.to).some((follow) => sameSquare(follow.capture, target))) return true;
+        }
       }
     }
   }

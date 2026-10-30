@@ -50,6 +50,7 @@ export function showGameOver(
   state: GameState,
   actions: { onNewGame: () => void; onClose: () => void },
 ) {
+  hideGameOver(container);
   const { title, sub } = titleFor(state);
   const side = state.winner ?? 'draw';
   container.replaceChildren();
@@ -57,6 +58,8 @@ export function showGameOver(
 
   const banner = document.createElement('div');
   banner.className = `go-banner ${side}`;
+  banner.setAttribute('role', 'dialog');
+  banner.setAttribute('aria-label', title);
   const icon = document.createElement('div');
   icon.className = 'go-icon';
   icon.textContent = state.winner ? '♛' : '🤝';
@@ -65,23 +68,28 @@ export function showGameOver(
   const p = document.createElement('p');
   p.textContent = sub;
   const again = document.createElement('button');
+  again.className = 'btn btn-gold';
   again.textContent = 'Play again';
   again.addEventListener('click', actions.onNewGame);
   const view = document.createElement('button');
+  view.className = 'btn btn-secondary';
   view.textContent = 'View board';
   view.addEventListener('click', actions.onClose);
   banner.append(icon, h, p, again, view);
   container.append(banner);
+  again.focus({ preventScroll: true });
 
   if (state.winner && !prefersReducedMotion()) {
     const layer = document.createElement('div');
     layer.className = 'go-confetti';
+    layer.setAttribute('aria-hidden', 'true');
     container.prepend(layer);
     confetti(layer, CONFETTI[state.winner]);
   }
 }
 
 export function hideGameOver(container: HTMLElement) {
+  container.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
   container.replaceChildren();
   container.className = 'gameover';
 }

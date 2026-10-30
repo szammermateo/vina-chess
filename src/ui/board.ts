@@ -18,9 +18,30 @@ import { FILES, GameMode, GameState, Move, PIECE_INFO, PieceType, SIZE, Square }
 import { animateMove, animateRevive } from './animate';
 import { hideGameOver, showGameOver } from './gameover';
 import { createPieceElement, pieceImageUrl } from './pieces';
+import { AIAction } from '../ai';
+import { MatchOptions, showMatchSetup } from './setup';
 
 export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
-  let state: GameState = newGame();
+  let disposeMatch: (() => void) | undefined;
+  let options: MatchOptions = { mode: 'capture', opponent: 'local', difficulty: 'medium' };
+  const openSetup = () => {
+    disposeMatch?.();
+    disposeMatch = undefined;
+    showMatchSetup(root, options, (chosen) => {
+      options = chosen;
+      disposeMatch = mountMatch(root, options, openSetup, selectedRegion);
+    });
+  };
+  openSetup();
+  return () => disposeMatch?.();
+}
+
+function mountMatch(root: HTMLElement, options: MatchOptions, openSetup: () => void, selectedRegion?: MapRegion) {
+  let state: GameState = newGame(options.mode);
+  let disposed = false;
+  let aiTimer: number | null = null;
+  let aiWorker: Worker | null = null;
+  const isAITurn = () => options.opponent === 'ai' && state.turn === 'blue' && !state.result;
   let selected: Square | null = null;
   let moves: Move[] = [];
   let pendingPromotion: Move | null = null;
@@ -41,6 +62,7 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
   const gameoverEl = document.createElement('div');
   gameoverEl.className = 'gameover';
   let gameOverTimer: number | null = null;
+  let gameOverShown = false;
 
   root.innerHTML = `
     <!-- Rolex 10-Minute Game Pause Banner -->
@@ -127,16 +149,6 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
           </div>
         </div>
 
-        <div class="sideboard-section">
-          <label class="mode" for="mode">
-            <span class="mode-label">Game Mode</span>
-            <select id="mode">
-              <option value="capture">Capture the King</option>
-              <option value="checkmate">Checkmate</option>
-            </select>
-          </label>
-        </div>
-
         <div id="status" class="status"></div>
         <div id="action" class="action hidden"></div>
         <div class="arena-control-btns">
@@ -165,7 +177,6 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
   const revivesEl = root.querySelector<HTMLElement>('#revives')!;
   const historyEl = root.querySelector<HTMLElement>('#history')!;
   const promoEl = root.querySelector<HTMLElement>('#promo')!;
-  const modeEl = root.querySelector<HTMLSelectElement>('#mode')!;
   // Hide / show the left rail so the board can use the space (remembered between visits).
   const arenaLayout = root.querySelector<HTMLElement>('.arena-layout')!;
   const RAIL_KEY = 'vina.railHidden';
@@ -232,8 +243,11 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
       hideGameOver(gameoverEl);
       return;
     }
+    if (gameOverShown) return;
     gameOverTimer = window.setTimeout(() => {
       gameOverTimer = null;
+      if (disposed || !boardEl.isConnected || gameOverShown) return;
+      gameOverShown = true;
       // Record match outcome for territory conquest!
       const won = state.winner === 'red';
       if (activeRegion) {
@@ -256,12 +270,10 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
   }
 
   function restart() {
-    setState(newGame(modeEl.value as GameMode));
-    updateMiniMap();
+    openSetup();
   }
 
   root.querySelector('#new-game')!.addEventListener('click', restart);
-  modeEl.addEventListener('change', restart);
 
   function commit(move: Move) {
     const prev = state;
@@ -282,7 +294,7 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
   }
 
   function onSquareClick(sq: Square) {
-    if (state.result || pendingPromotion || Date.now() < busyUntil) return;
+    if (disposed || isAITurn() || state.result || pendingPromotion || Date.now() < busyUntil) return;
 
     // Sword of Justice double strike logic
     if (swordOfJusticeActive) {
@@ -371,7 +383,7 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
     if (m) classes.push(m.capture ? 'capture' : 'target');
     if (state.pending?.kind === 'spy' && !selected) {
       const p = state.board[sq.rank][sq.file];
-      if (p && p.type === 'spy' && p.color === state.turn && !sameSquare(sq, state.pending.moved)) {
+      if (p && p.type === 'spy' && p.color === state.turn) {
         if (legalMoves(state, sq).length) classes.push('spy-ready');
       }
     }
@@ -422,6 +434,7 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
     if (state.result === 'king-captured') return `${cap(state.winner!)} wins – King captured!`;
     if (state.result === 'checkmate') return `${cap(state.winner!)} wins – Checkmate!`;
     if (state.result === 'stalemate') return 'Draw – no legal moves';
+    if (isAITurn()) return `Blue AI (${cap(options.difficulty)}) is thinking…${state.inCheck ? ' – Check!' : ''}`;
     return `${cap(state.turn)} to move${state.inCheck ? ' – Check!' : ''}`;
   }
 
@@ -439,6 +452,10 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
     }
     actionEl.className = 'action';
     actionEl.replaceChildren();
+    if (isAITurn()) {
+      actionEl.textContent = 'The computer is completing its turn…';
+      return;
+    }
     if (pending.kind === 'spy') {
       const p = document.createElement('p');
       p.id = 'spy-countdown';
@@ -479,11 +496,14 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
     const el = document.getElementById('spy-countdown');
     if (!el) return;
     const left = Math.max(0, Math.ceil((spyDeadline - Date.now()) / 1000));
-    el.textContent = `Shared Spy move: move your other Spy 1 square – ${left}s left`;
+    const canCaptureAgain = state.pending?.kind === 'spy' && state.pending.canCaptureAgain;
+    el.textContent = canCaptureAgain
+      ? `Spy follow-up: capture an adjacent enemy with the same Spy, or move another Spy 1 square – ${left}s left`
+      : `Shared Spy move: move another Spy 1 square – ${left}s left`;
   }
 
   function syncSpyTimer() {
-    const active = state.pending?.kind === 'spy' && !state.result;
+    const active = state.pending?.kind === 'spy' && !state.result && !isAITurn();
     if (active && spyTimer === null) {
       spyDeadline = Date.now() + SPY_FOLLOW_UP_SECONDS * 1000;
       spyTimer = window.setInterval(() => {
@@ -507,7 +527,6 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
   function renderSide() {
     statusEl.textContent = statusText();
     statusEl.className = `status ${state.result === 'stalemate' ? 'draw' : (state.winner ?? state.turn)}`;
-    modeEl.value = state.mode;
     capturedEl.replaceChildren();
     for (const color of ['red', 'blue'] as const) {
       const row = document.createElement('div');
@@ -572,6 +591,7 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
   // --- Tactical Abilities Handlers ---
   const rolexBtn = root.querySelector('#btn-use-rolex');
   rolexBtn?.addEventListener('click', () => {
+    if (isAITurn() || state.result) return;
     const success = metagame.useRolex(state.turn);
     if (success) {
       rolexBanner.classList.remove('hidden');
@@ -586,6 +606,7 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
 
   const holyGrailBtn = root.querySelector('#btn-use-holy-grail');
   holyGrailBtn?.addEventListener('click', () => {
+    if (isAITurn() || state.result) return;
     const success = metagame.useHolyGrail();
     if (success) {
       // Find fallen Queen, General, or Healer from captured pieces
@@ -612,6 +633,7 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
 
   const ringRichardBtn = root.querySelector('#btn-use-ring-richard');
   ringRichardBtn?.addEventListener('click', () => {
+    if (isAITurn() || state.result) return;
     const success = metagame.useRingOfRichard();
     if (success) {
       // Find king
@@ -637,6 +659,7 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
 
   const swordJusticeBtn = root.querySelector('#btn-use-sword-justice');
   swordJusticeBtn?.addEventListener('click', () => {
+    if (isAITurn() || state.result) return;
     const success = metagame.useSwordOfJustice();
     if (success) {
       swordOfJusticeActive = true;
@@ -651,9 +674,52 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
     renderSide();
     renderAction();
     renderPromotion();
+    root.querySelectorAll<HTMLButtonElement>('.artifact-dock-btn').forEach((button) => {
+      button.disabled = isAITurn() || !!state.result;
+    });
+    scheduleAI();
+  }
+
+  function scheduleAI() {
+    if (aiWorker) return;
+    if (aiTimer !== null) window.clearTimeout(aiTimer);
+    aiTimer = null;
+    if (disposed || !isAITurn()) return;
+    aiTimer = window.setTimeout(() => {
+      aiTimer = null;
+      if (disposed || !boardEl.isConnected || !isAITurn()) return;
+      if (Date.now() < busyUntil) { scheduleAI(); return; }
+      const worker = new Worker(new URL('../ai.worker.ts', import.meta.url), { type: 'module' });
+      aiWorker = worker;
+      worker.onmessage = (event: MessageEvent<AIAction | null>) => {
+        worker.terminate();
+        aiWorker = null;
+        if (disposed || !boardEl.isConnected || !isAITurn()) return;
+        const action = event.data;
+        if (action?.kind === 'move') commit(action.move);
+        else if (action?.kind === 'revive') setState(revive(state, action.index, action.square));
+        else if (action?.kind === 'skip') setState(endTurn(state));
+      };
+      worker.onerror = () => {
+        worker.terminate();
+        aiWorker = null;
+        if (!disposed) {
+          statusEl.textContent = 'The AI could not finish its move. Restart the match to try again.';
+        }
+      };
+      worker.postMessage({ state, difficulty: options.difficulty });
+    }, 450);
   }
 
   const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
   updateMiniMap();
   render();
+  return () => {
+    disposed = true;
+    hideGameOver(gameoverEl);
+    aiWorker?.terminate();
+    stopSpyTimer();
+    if (aiTimer !== null) window.clearTimeout(aiTimer);
+    if (gameOverTimer !== null) window.clearTimeout(gameOverTimer);
+  };
 }

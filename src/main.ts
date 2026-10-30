@@ -13,14 +13,16 @@ import { MapRegion } from './metagame/types';
 import { renderWorldMap } from './metagame/worldmap';
 import { mountGame } from './ui/board';
 import { music } from './ui/music';
+import { mountLeaderboards } from './ui/leaderboards';
 
-type AppTab = 'arena' | 'map' | 'tournament' | 'guild' | 'social' | 'store';
+type AppTab = 'arena' | 'map' | 'tournament' | 'guild' | 'social' | 'store' | 'leaderboards';
 
 function initApp() {
   const root = document.getElementById('app')!;
   let currentTab: AppTab = 'arena';
   let activeRegionForMatch: MapRegion | undefined = undefined;
   let isSidebarOpen = false;
+  let disposeArena: (() => void) | undefined;
 
   function renderNavbar() {
     const user = metagame.getUser();
@@ -64,7 +66,7 @@ function initApp() {
                           ? '🛡️ Guild Hall'
                           : currentTab === 'social'
                             ? '💬 War Council'
-                            : '💎 Royal Treasury'
+                            : currentTab === 'leaderboards' ? '🏆 Leaderboards' : '💎 Royal Treasury'
                   }
                 </strong>
               </span>`
@@ -137,6 +139,9 @@ function initApp() {
         </div>
 
         <nav class="codex-nav-list">
+          <button class="codex-nav-item ${currentTab === 'leaderboards' ? 'active' : ''}" data-tab="leaderboards">
+            <span class="cni-icon">🏆</span><div class="cni-content"><strong>Leaderboards</strong><small>Personal & Clan Elo</small></div>
+          </button>
           <button class="codex-nav-item ${currentTab === 'arena' ? 'active' : ''}" data-tab="arena">
             <span class="cni-icon">♟️</span>
             <div class="cni-content">
@@ -236,6 +241,8 @@ function initApp() {
   }
 
   function switchTab(tab: AppTab) {
+    disposeArena?.();
+    disposeArena = undefined;
     currentTab = tab;
     renderNavbar();
     renderSidebar();
@@ -243,8 +250,11 @@ function initApp() {
     contentEl.replaceChildren();
 
     switch (tab) {
+      case 'leaderboards':
+        disposeArena = mountLeaderboards(contentEl);
+        break;
       case 'arena':
-        mountGame(contentEl, activeRegionForMatch);
+        disposeArena = mountGame(contentEl, activeRegionForMatch);
         break;
       case 'map':
         renderWorldMap(contentEl, (selectedRegion) => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyMove, endTurn, legalMoves, revive, revivePlacements } from '../src/game';
-import { generateMoves } from '../src/moves';
+import { generateMoves, isAttacked } from '../src/moves';
 import { emptyBoard, newGame } from '../src/setup';
 import { Color, GameMode, GameState, PieceType, Square } from '../src/types';
 
@@ -53,6 +53,102 @@ describe('War Elephant', () => {
 });
 
 describe('Spy', () => {
+  function capturePosition(turn: Color = 'red') {
+    const s = blank('capture', turn);
+    put(s, 'king', 'red', 'a1');
+    put(s, 'king', 'blue', 'i9');
+    put(s, 'spy', turn, 'e4');
+    const enemy = turn === 'red' ? 'blue' : 'red';
+    put(s, 'pikeman', enemy, 'e5');
+    put(s, 'bowman', enemy, 'e6');
+    return s;
+  }
+
+  it.each(['red', 'blue'] as Color[])('%s Spy can capture two adjacent enemies in sequence, even without another Spy', (color) => {
+    let s = applyMove(capturePosition(color), { from: at('e4'), to: at('e5') });
+    expect(s.turn).toBe(color);
+    expect(s.pending).toMatchObject({ kind: 'spy', canCaptureAgain: true });
+    expect(s.board[4][4]).toMatchObject({ type: 'spy', color });
+    s = applyMove(s, { from: at('e5'), to: at('e6') });
+    expect(s.board[4][4]).toBeNull();
+    expect(s.board[5][4]).toMatchObject({ type: 'spy', color });
+    expect(s.captured[color].map((p) => p.type)).toEqual(['pikeman', 'bowman']);
+    expect(s.lastLoss[color === 'red' ? 'blue' : 'red']).toHaveLength(2);
+    expect(s.history.map((h) => h.notation)).toEqual(['Se4xe5', 'Se5xe6']);
+    expect(s.pending).toBeNull();
+    expect(s.turn).not.toBe(color);
+    expect(() => applyMove(s, { from: at('e6'), to: at('e7') })).toThrow('Illegal move');
+  });
+
+  it('limits the same Spy follow-up to an adjacent capture, including diagonals', () => {
+    const initial = capturePosition();
+    put(initial, 'pikeman', 'blue', 'f6');
+    put(initial, 'pikeman', 'blue', 'g5');
+    put(initial, 'pikeman', 'red', 'd5');
+    const s = applyMove(initial, { from: at('e4'), to: at('e5') });
+    expect(legalMoves(s, at('e5')).map((m) => m.to)).toEqual(expect.arrayContaining([at('e6'), at('f6')]));
+    for (const to of ['e4', 'g5', 'd5']) {
+      expect(() => applyMove(s, { from: at('e5'), to: at(to) })).toThrow('Illegal move');
+    }
+  });
+
+  it('can spend the follow-up on another Spy instead, but cannot use both options', () => {
+    const initial = capturePosition();
+    put(initial, 'spy', 'red', 'g2');
+    let s = applyMove(initial, { from: at('e4'), to: at('e5') });
+    s = applyMove(s, { from: at('g2'), to: at('g3') });
+    expect(s.turn).toBe('blue');
+    expect(s.pending).toBeNull();
+    expect(s.captured.red).toHaveLength(1);
+    expect(() => applyMove(s, { from: at('e5'), to: at('e6') })).toThrow('Illegal move');
+  });
+
+  it('ends the turn after a two-square capture', () => {
+    const initial = capturePosition();
+    initial.board[4][4] = null;
+    put(initial, 'pikeman', 'blue', 'e7');
+    const s = applyMove(initial, { from: at('e4'), to: at('e6') });
+    expect(s.turn).toBe('blue');
+    expect(s.pending).toBeNull();
+  });
+
+  it('can skip a second capture and automatically ends if no follow-up is available', () => {
+    const initial = capturePosition();
+    const skipped = endTurn(applyMove(initial, { from: at('e4'), to: at('e5') }));
+    expect(skipped.turn).toBe('blue');
+    expect(skipped.captured.red).toHaveLength(1);
+    initial.board[5][4] = null;
+    const s = applyMove(initial, { from: at('e4'), to: at('e5') });
+    expect(s.turn).toBe('blue');
+    expect(s.pending).toBeNull();
+  });
+
+  it('respects Elephant protection and King safety on the second capture', () => {
+    const initial = capturePosition();
+    put(initial, 'elephant', 'blue', 'e6');
+    let s = applyMove(initial, { from: at('e4'), to: at('e5') });
+    expect(s.pending).toBeNull(); // cannot attack the Elephant from its front
+
+    const pinned = capturePosition();
+    pinned.mode = 'checkmate';
+    pinned.board[0][0] = null;
+    put(pinned, 'king', 'red', 'a5');
+    put(pinned, 'bowman', 'blue', 'i5');
+    s = applyMove(pinned, { from: at('e4'), to: at('e5') });
+    expect(legalMoves(s, at('e5'))).toEqual([]); // leaving e5 exposes the King
+  });
+
+  it('recognizes a King threatened through a first adjacent capture', () => {
+    const s = capturePosition();
+    s.board[8][8] = null;
+    put(s, 'king', 'blue', 'e6');
+    expect(isAttacked(s.board, at('e6'), 'red')).toBe(true);
+    const won = applyMove(applyMove(s, { from: at('e4'), to: at('e5') }), { from: at('e5'), to: at('e6') });
+    expect(won.result).toBe('king-captured');
+    expect(won.pending).toBeNull();
+    expect(won.winner).toBe('red');
+  });
+
   it('moves 1 or 2 squares', () => {
     const s = blank();
     put(s, 'spy', 'red', 'e5');

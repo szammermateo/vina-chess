@@ -25,7 +25,7 @@ Types: pikeman, elephant, musketeer, bowman, healer, spy, knight, cannon, swordm
 ## Special pieces
 
 - **War Elephant**: can only be captured from a row behind it (straight or diagonally behind).
-- **Spy**: moves 1 or 2 squares (no leaping). After a 1-square move, your other Spy may also step 1 square within 15 seconds (or press Skip).
+- **Spy**: moves 1 or 2 squares (no leaping). After a 1-square move, another Spy may step 1 square. After a 1-square capture, you may instead use the same Spy to capture one more enemy adjacent to its new square. Choose one follow-up within 15 seconds (or press Skip); it ends the turn. A 2-square move or capture ends the turn immediately.
 - **Musketeer**: moves like a rook to empty squares; shoots diagonally. The shot can bounce off its first victim along another diagonal to kill a second enemy. It ends on the square of its last kill.
 - **Healer**: if one of your pieces was just captured, move the Healer next to that square on your very next turn to revive it on any empty square you choose. 3 revives per game.
 

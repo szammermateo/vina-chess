@@ -57,8 +57,8 @@ export interface Loss {
 }
 
 export type Pending =
-  /** A Spy moved 1 square; the other Spy may now step 1 square too. */
-  | { kind: 'spy'; moved: Square }
+  /** One remaining Spy action: another Spy steps, or the capturing Spy attacks again. */
+  | { kind: 'spy'; moved: Square; canCaptureAgain?: boolean }
   /** A Healer reached a fallen comrade; the player places the revived piece. */
   | { kind: 'revive'; candidates: Loss[] };
 

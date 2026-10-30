@@ -4,7 +4,7 @@ import {
 } from './types';
 
 export const MAX_PER_TYPE = 3;
-/** Seconds the second Spy has to make its shared move. */
+/** Seconds available for the optional Spy follow-up. */
 export const SPY_FOLLOW_UP_SECONDS = 15;
 
 export function cloneBoard(board: Board): Board {
@@ -54,9 +54,12 @@ function pseudoMoves(state: GameState, from: Square): Move[] {
   const pending = state.pending;
   if (pending?.kind === 'revive') return [];
   if (pending?.kind === 'spy') {
-    // Only another Spy may move, and only 1 square.
-    if (piece.type !== 'spy' || sameSquare(from, pending.moved)) return [];
-    return generateMoves(state.board, from).filter((m) => distance(m.from, m.to) === 1);
+    if (piece.type !== 'spy') return [];
+    const sameSpy = sameSquare(from, pending.moved);
+    return generateMoves(state.board, from).filter((m) =>
+      distance(m.from, m.to) === 1 &&
+      (!sameSpy || (pending.canCaptureAgain && !!m.capture)),
+    );
   }
   return generateMoves(state.board, from);
 }
@@ -145,9 +148,9 @@ export function applyMove(state: GameState, move: Move): GameState {
   const wasFollowUp = state.pending?.kind === 'spy';
   next.pending = null;
 
-  // Spy shared move: after a 1-square step, the other Spy may step 1 square too.
+  // Share the remaining step, or follow a 1-square capture with another adjacent capture.
   if (!wasFollowUp && piece.type === 'spy' && distance(legal.from, legal.to) === 1) {
-    next.pending = { kind: 'spy', moved: legal.to };
+    next.pending = { kind: 'spy', moved: legal.to, ...(legal.capture ? { canCaptureAgain: true } : {}) };
     if (hasAnyLegalMove(next)) return next;
     next.pending = null;
   }
