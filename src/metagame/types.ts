@@ -41,7 +41,7 @@ export const VIP_PLANS: Record<VIPTier, VIPPlanInfo> = {
     perks: [
       'Whole guild "Immortal" status',
       'Healers, Queens & Generals can revive up to 5x total',
-      'King can revive up to 2x if Queen is alive (disables checkmate ending)',
+      'The King remains vulnerable while the Queen is alive. Standard defeat rules apply.',
       'Custom gold guild aura and animated banners',
     ],
     color: '#f1c40f',

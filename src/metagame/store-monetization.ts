@@ -150,7 +150,7 @@ export function renderMonetizationStore(container: HTMLElement) {
             <ul class="vc-perks">
               <li>🌟 <strong>Grants "Immortal" status to the entire guild!</strong></li>
               <li>⚕️ Healers, Queens, and Generals can revive up to <strong>5 times total</strong></li>
-              <li>👑 If Queen is alive, King can revive up to <strong>2 times</strong> (disables checkmate ending)</li>
+              <li>👑 The King remains vulnerable while the Queen is alive. Standard defeat rules apply.</li>
               <li>Valid for all non-ranged games & territory wars</li>
             </ul>
             <button class="btn btn-gold full-width btn-upgrade-vip" data-tier="vip_3" ${user.vipTier === 'vip_3' ? 'disabled' : ''}>

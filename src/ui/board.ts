@@ -696,7 +696,12 @@ function mountMatch(root: HTMLElement, options: MatchOptions, openSetup: () => v
         aiWorker = null;
         if (disposed || !boardEl.isConnected || !isAITurn()) return;
         const action = event.data;
-        if (action?.kind === 'move') commit(action.move);
+        if (action?.kind === 'defeat') {
+          setState({ ...state, pending: null, inCheck: action.checkmate,
+            result: action.checkmate ? 'checkmate' : 'stalemate',
+            winner: action.checkmate ? 'red' : null });
+        }
+        else if (action?.kind === 'move') commit(action.move);
         else if (action?.kind === 'revive') setState(revive(state, action.index, action.square));
         else if (action?.kind === 'skip') setState(endTurn(state));
       };

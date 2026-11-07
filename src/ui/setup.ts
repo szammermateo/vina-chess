@@ -35,6 +35,11 @@ export function showMatchSetup(root: HTMLElement, options: MatchOptions, start: 
           </label>
           <p id="difficulty-description" class="difficulty-description" aria-live="polite"></p>
         </div>
+        <details><summary>How to play</summary>
+          <p>Hold up to two items. Acquire a Rolex or Golden Rolex first, then choose one other available item. Refilling an owned item uses the same slot.</p>
+          <p>The Queen never shields the King from attack or capture. In Checkmate mode, every move must protect your King. Escape check by moving to safety, blocking every attack, or capturing the attacker. With no legal defense, checkmate ends the game.</p>
+          <p>Every AI level protects its King, including in Capture the King mode, where unavoidable check is an AI defeat. Medium chooses captures and safer moves. Hard anticipates replies. Extreme searches deeper. Easy offers varied legal moves with the same defensive rules.</p>
+        </details>
         <button class="btn btn-gold full-width" type="submit">Start Match →</button>
       </form>
     </section>`;

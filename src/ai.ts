@@ -1,10 +1,10 @@
-import { applyMove, endTurn, legalMoves, needsPromotion, promotionOptions, revive, revivePlacements } from './game';
+import { applyMove, endTurn, isInCheck, legalMoves, needsPromotion, promotionOptions, revive, revivePlacements } from './game';
 import { isAttacked } from './moves';
 import { Color, GameState, Move, PieceType, SIZE, Square, opponent } from './types';
 
 export type AIDifficulty = 'easy' | 'medium' | 'hard' | 'extreme';
 
-export type AIAction = { kind: 'move'; move: Move } | { kind: 'revive'; index: number; square: Square } | { kind: 'skip' };
+export type AIAction = { kind: 'move'; move: Move } | { kind: 'revive'; index: number; square: Square } | { kind: 'skip' } | { kind: 'defeat'; checkmate: boolean };
 const value: Record<PieceType, number> = {
   king: 10000, queen: 90, general: 100, cannon: 60, musketeer: 65,
   bowman: 50, healer: 70, spy: 45, knight: 30, elephant: 35, swordman: 35, pikeman: 10,
@@ -92,6 +92,10 @@ function evaluate(state: GameState, color: Color): number {
 /** Easy varies legal moves; Medium uses tactics; Hard/Extreme search replies in a worker. */
 export function chooseAIAction(state: GameState, difficulty: AIDifficulty = 'medium', random = Math.random): AIAction | null {
   if (state.result || state.winner) return null;
+  state = { ...state, mode: 'checkmate', inCheck: isInCheck(state.board, state.turn) };
+  if (!state.pending && !actions(state).some((action) => action.kind === 'move')) {
+    return { kind: 'defeat', checkmate: state.inCheck };
+  }
   if (difficulty === 'easy') {
     const choices = actions(state);
     return choices[Math.min(choices.length - 1, Math.floor(random() * choices.length))] ?? null;
