@@ -188,6 +188,12 @@ export function renderMonetizationStore(container: HTMLElement) {
             </div>
           </div>
 
+          <div class="ability-card gold-border">
+            <div class="ac-icon">♛</div><h4>Queen Before King</h4>
+            <div class="ac-price">60 Coins <small>20 matches</small></div>
+            <p class="ac-desc">Non-ranked matches only. Pair with Rolex or Golden Rolex in your two-item inventory. Your King cannot be killed while your Queen lives. One use per enabled match. Ranked matches prohibit this item.</p>
+            <button class="btn btn-sm btn-gold btn-buy-ability" data-item="queen_before_king">Buy 20 Uses (60 Coins)</button>
+          </div>
           <!-- Holy Grail -->
           <div class="ability-card">
             <div class="ac-icon">🏆</div>

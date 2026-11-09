@@ -92,7 +92,7 @@ function evaluate(state: GameState, color: Color): number {
 /** Easy varies legal moves; Medium uses tactics; Hard/Extreme search replies in a worker. */
 export function chooseAIAction(state: GameState, difficulty: AIDifficulty = 'medium', random = Math.random): AIAction | null {
   if (state.result || state.winner) return null;
-  state = { ...state, mode: 'checkmate', inCheck: isInCheck(state.board, state.turn) };
+  state = { ...state, mode: 'checkmate', inCheck: isInCheck(state.board, state.turn, state) };
   if (!state.pending && !actions(state).some((action) => action.kind === 'move')) {
     return { kind: 'defeat', checkmate: state.inCheck };
   }

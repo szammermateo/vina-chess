@@ -930,8 +930,21 @@ export class MetagameStore {
   }
 
   // --- Shop & Cashout via Webmaster ---
+  public canUseQueenBeforeKing(ranked: boolean): boolean {
+    return !ranked && this.user.inventory.length === 2 &&
+      this.user.inventory.some((item) => (item.type === 'rolex' || item.type === 'golden_rolex') && item.remainingUses > 0) &&
+      this.user.inventory.some((item) => item.type === 'queen_before_king' && item.remainingUses > 0);
+  }
+
+  public activateQueenBeforeKing(ranked: boolean): void {
+    if (!this.canUseQueenBeforeKing(ranked)) throw new Error('Queen Before King requires a Rolex and is available only in non-ranked matches.');
+    this.user.inventory.find((item) => item.type === 'queen_before_king')!.remainingUses -= 1;
+    this.notify();
+  }
+
   public buyItem(type: string) {
     const shopPrices: Record<string, { price: number; name: string; icon: string; desc: string }> = {
+      queen_before_king: { price: 60, name: 'Queen Before King', icon: '♛', desc: 'Non-ranked only. Requires Rolex. Protects your King while your Queen lives; one use per match.' },
       rolex: { price: 20, name: 'Rolex Watch', icon: '⌚', desc: 'Pauses game 10m (max 30 uses overall, max 2/game)' },
       golden_rolex: { price: 75, name: 'Golden Rolex', icon: '👑⌚', desc: 'Ally buff or 200 pauses' },
       holy_grail: { price: 45, name: 'Holy Grail', icon: '🏆', desc: 'Revives Queen, General, or Healer' },

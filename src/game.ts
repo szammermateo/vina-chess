@@ -32,7 +32,13 @@ export function findKing(board: Board, color: Color): Square | null {
   return null;
 }
 
-export function isInCheck(board: Board, color: Color): boolean {
+export function kingIsProtected(state: GameState, color: Color, board: Board = state.board): boolean {
+  return state.ranked === false && state.queenBeforeKing?.[color] === true &&
+    board.some((row) => row.some((piece) => piece?.color === color && piece.type === 'queen'));
+}
+
+export function isInCheck(board: Board, color: Color, state?: GameState): boolean {
+  if (state && kingIsProtected(state, color, board)) return false;
   const king = findKing(board, color);
   return !!king && isAttacked(board, king, opponent(color));
 }
@@ -66,9 +72,18 @@ function pseudoMoves(state: GameState, from: Square): Move[] {
 
 /** Legal moves for the piece on `from`. In Checkmate mode, moves that leave your King attacked are removed. */
 export function legalMoves(state: GameState, from: Square): Move[] {
-  const moves = pseudoMoves(state, from);
+  const moves = pseudoMoves(state, from).filter((move) => {
+    const board = cloneBoard(state.board);
+    for (const square of [move.capture, move.capture2]) {
+      if (!square) continue;
+      const victim = board[square.rank][square.file];
+      if (victim?.type === 'king' && kingIsProtected(state, victim.color, board)) return false;
+      board[square.rank][square.file] = null;
+    }
+    return true;
+  });
   if (state.mode !== 'checkmate') return moves;
-  return moves.filter((m) => !isInCheck(boardAfter(state.board, m), state.turn));
+  return moves.filter((m) => !isInCheck(boardAfter(state.board, m), state.turn, state));
 }
 
 function hasAnyLegalMove(state: GameState): boolean {
@@ -174,7 +189,7 @@ export function endTurn(state: GameState): GameState {
   next.pending = null;
   next.lastLoss[next.turn] = []; // the chance to revive those pieces has passed
   next.turn = opponent(next.turn); // its losses from the turn just played stay available for a revive
-  next.inCheck = isInCheck(next.board, next.turn);
+  next.inCheck = isInCheck(next.board, next.turn, next);
   if (!hasAnyLegalMove(next)) {
     if (next.mode === 'checkmate' && next.inCheck) {
       next.winner = opponent(next.turn);
@@ -199,7 +214,7 @@ export function revivePlacements(state: GameState, index: number): Square[] {
       if (state.mode === 'checkmate') {
         const b = cloneBoard(state.board);
         b[rank][file] = { ...loss.piece };
-        if (isInCheck(b, state.turn)) continue; // e.g. it would become a Cannon screen
+        if (isInCheck(b, state.turn, state)) continue; // e.g. it would become a Cannon screen
       }
       out.push({ file, rank });
     }

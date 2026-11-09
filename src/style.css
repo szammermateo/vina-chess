@@ -3535,3 +3535,14 @@ select#mode option {
   .gameover.show, .go-banner { animation: none; }
   .go-confetti { display: none; }
 }
+.lobby-create { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; margin: 24px 0; }
+.lobby-create .mode { display: grid; gap: 8px; flex: 1 1 180px; }
+.lobby-rooms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; margin-top: 20px; }
+.lobby-room { background: #21170f; border: 1px solid #705638; border-radius: 10px; padding: 20px; overflow-wrap: anywhere; }
+.lobby-room h2 { font-size: 20px; }
+.lobby-room p { color: #c1ae93; }
+.setup-item { display: block; margin: 20px 0 8px; line-height: 1.6; }
+.setup-item small { display: block; color: #c1ae93; }
+.match-setup details { margin: 20px 0; line-height: 1.6; }
+
+.lobby-item-option { flex-basis: 100%; }

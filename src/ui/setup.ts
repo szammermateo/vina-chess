@@ -1,9 +1,9 @@
 import { GameMode } from '../types';
 import { AIDifficulty } from '../ai';
 
-export interface MatchOptions { mode: GameMode; opponent: 'local' | 'ai'; difficulty: AIDifficulty }
+export interface MatchOptions { mode: GameMode; opponent: 'local' | 'ai'; difficulty: AIDifficulty; queenBeforeKing?: boolean }
 
-export function showMatchSetup(root: HTMLElement, options: MatchOptions, start: (options: MatchOptions) => void) {
+export function showMatchSetup(root: HTMLElement, options: MatchOptions, start: (options: MatchOptions) => void, openLobby: () => void, ranked = false) {
   root.innerHTML = `
     <section class="match-setup" aria-labelledby="setup-title">
       <form class="match-setup-card">
@@ -20,7 +20,7 @@ export function showMatchSetup(root: HTMLElement, options: MatchOptions, start: 
         </label>
         <fieldset class="setup-opponents">
           <legend class="mode-label">Opponent</legend>
-          <label><input type="radio" name="opponent" value="local"><span><strong>2 Players</strong><small>Play together on this device.</small></span></label>
+          <button type="button" class="btn btn-secondary" id="game-lobby">Game Lobby →</button>
           <label><input type="radio" name="opponent" value="ai"><span><strong>Play vs AI</strong><small>You play Red. The computer plays Blue.</small></span></label>
         </fieldset>
         <div id="ai-difficulty-options" class="setup-difficulty">
@@ -37,14 +37,22 @@ export function showMatchSetup(root: HTMLElement, options: MatchOptions, start: 
         </div>
         <details><summary>How to play</summary>
           <p>Hold up to two items. Acquire a Rolex or Golden Rolex first, then choose one other available item. Refilling an owned item uses the same slot.</p>
-          <p>The Queen never shields the King from attack or capture. In Checkmate mode, every move must protect your King. Escape check by moving to safety, blocking every attack, or capturing the attacker. With no legal defense, checkmate ends the game.</p>
+          <p>With Queen Before King enabled in a non-ranked match, the King cannot be killed while its Queen lives. This paid item requires a Rolex and occupies the second item slot. Once the Queen is eliminated, standard King rules apply. When the item is inactive, standard rules apply throughout. In Checkmate mode, every move must protect your King. Escape check by moving to safety, blocking every attack, or capturing the attacker. With no legal defense, checkmate ends the game.</p>
           <p>Every AI level protects its King, including in Capture the King mode, where unavoidable check is an AI defeat. Medium chooses captures and safer moves. Hard anticipates replies. Extreme searches deeper. Easy offers varied legal moves with the same defensive rules.</p>
         </details>
         <button class="btn btn-gold full-width" type="submit">Start Match →</button>
       </form>
     </section>`;
   root.querySelector<HTMLSelectElement>('#setup-mode')!.value = options.mode;
-  root.querySelector<HTMLInputElement>(`input[value="${options.opponent}"]`)!.checked = true;
+  root.querySelector<HTMLInputElement>('input[value="ai"]')!.checked = true;
+  const rememberChoices = () => {
+    options.mode = root.querySelector<HTMLSelectElement>('#setup-mode')!.value as GameMode;
+    options.difficulty = root.querySelector<HTMLSelectElement>('#setup-difficulty')!.value as AIDifficulty;
+  };
+  root.querySelector('#game-lobby')!.addEventListener('click', () => {
+    rememberChoices();
+    openLobby();
+  });
   const difficultyEl = root.querySelector<HTMLSelectElement>('#setup-difficulty')!;
   difficultyEl.value = options.difficulty;
   const descriptions: Record<AIDifficulty, string> = {
@@ -64,10 +72,15 @@ export function showMatchSetup(root: HTMLElement, options: MatchOptions, start: 
   updateDifficulty();
   root.querySelector('form')!.addEventListener('submit', (event) => {
     event.preventDefault();
+    const submit = root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    if (submit.disabled) return;
+    submit.disabled = true;
+    rememberChoices();
     start({
       mode: root.querySelector<HTMLSelectElement>('#setup-mode')!.value as GameMode,
-      opponent: root.querySelector<HTMLInputElement>('input[name="opponent"]:checked')!.value as MatchOptions['opponent'],
+      opponent: 'ai',
       difficulty: difficultyEl.value as AIDifficulty,
+      queenBeforeKing: false,
     });
   });
 }

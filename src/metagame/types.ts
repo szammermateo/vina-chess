@@ -139,7 +139,8 @@ export type AbilityItemType =
   | 'golden_rolex'
   | 'holy_grail'
   | 'ring_of_richard'
-  | 'sword_of_justice';
+  | 'sword_of_justice'
+  | 'queen_before_king';
 
 export interface InventoryItem {
   id: string;

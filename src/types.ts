@@ -66,6 +66,8 @@ export type Result = 'king-captured' | 'checkmate' | 'stalemate';
 
 export interface GameState {
   mode: GameMode;
+  ranked?: boolean;
+  queenBeforeKing?: Partial<Record<Color, boolean>>;
   board: Board;
   turn: Color;
   captured: Record<Color, Piece[]>; // pieces captured BY that color

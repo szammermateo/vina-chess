@@ -3,6 +3,7 @@ import {
   applyMove,
   endTurn,
   findKing,
+  kingIsProtected,
   legalMoves,
   needsPromotion,
   promotionOptions,
@@ -19,18 +20,19 @@ import { animateMove, animateRevive } from './animate';
 import { hideGameOver, showGameOver } from './gameover';
 import { createPieceElement, pieceImageUrl } from './pieces';
 import { AIAction } from '../ai';
+import { showLobby } from './lobby';
 import { MatchOptions, showMatchSetup } from './setup';
 
 export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
   let disposeMatch: (() => void) | undefined;
-  let options: MatchOptions = { mode: 'capture', opponent: 'local', difficulty: 'medium' };
+  let options: MatchOptions = { mode: 'capture', opponent: 'ai', difficulty: 'medium' };
   const openSetup = () => {
     disposeMatch?.();
     disposeMatch = undefined;
     showMatchSetup(root, options, (chosen) => {
       options = chosen;
       disposeMatch = mountMatch(root, options, openSetup, selectedRegion);
-    });
+    }, () => { disposeMatch = showLobby(root, openSetup); }, !!selectedRegion || !!metagame.getActiveMatchHUD()?.isTournamentMatch);
   };
   openSetup();
   return () => disposeMatch?.();
@@ -38,6 +40,11 @@ export function mountGame(root: HTMLElement, selectedRegion?: MapRegion) {
 
 function mountMatch(root: HTMLElement, options: MatchOptions, openSetup: () => void, selectedRegion?: MapRegion) {
   let state: GameState = newGame(options.mode);
+  state.ranked = !!selectedRegion || !!metagame.getActiveMatchHUD()?.isTournamentMatch;
+  if (options.queenBeforeKing) {
+    metagame.activateQueenBeforeKing(state.ranked);
+    state.queenBeforeKing = { red: true };
+  }
   let disposed = false;
   let aiTimer: number | null = null;
   let aiWorker: Worker | null = null;
@@ -299,6 +306,7 @@ function mountMatch(root: HTMLElement, options: MatchOptions, openSetup: () => v
     // Sword of Justice double strike logic
     if (swordOfJusticeActive) {
       const piece = state.board[sq.rank][sq.file];
+      if (piece?.type === 'king' && kingIsProtected(state, piece.color)) return;
       if (!swordFirstTarget) {
         if (piece && piece.color !== state.turn) {
           swordFirstTarget = sq;
