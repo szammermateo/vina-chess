@@ -4,6 +4,8 @@ A browser version of Vina Chess: a 9×9 board, 27 pieces per side and 12 piece t
 
 ## Run
 
+Use Node 24. Open **Realm Codex → Tournament Hub** to access the multiplayer guild lobby. See the [guild tournament guide](docs/guild-tournaments.md) for account setup, service hosting, and pending competition rules.
+
 ```
 npm install
 npm run dev     # then open the printed URL (usually http://localhost:5173)

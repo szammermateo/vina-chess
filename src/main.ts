@@ -8,7 +8,7 @@ import { renderGuildHall } from './metagame/guilds';
 import { renderSocialHub } from './metagame/social';
 import { metagame } from './metagame/store';
 import { renderMonetizationStore } from './metagame/store-monetization';
-import { renderTournamentHub } from './metagame/tournament';
+import { mountGuildLobby } from './metagame/guild-lobby';
 import { MapRegion } from './metagame/types';
 import { renderWorldMap } from './metagame/worldmap';
 import { mountGame } from './ui/board';
@@ -163,9 +163,9 @@ function initApp() {
             <span class="cni-icon">🏆</span>
             <div class="cni-content">
               <strong>Tournament Hub</strong>
-              <small>Season 10 Standings</small>
+              <small>Biweekly guild conquest</small>
             </div>
-            <span class="cni-badge gold-badge">Day ${tournament.currentDay}</span>
+            <span class="cni-badge gold-badge">32 maps</span>
           </button>
 
           <button class="codex-nav-item ${currentTab === 'guild' ? 'active' : ''}" data-tab="guild">
@@ -195,8 +195,8 @@ function initApp() {
 
         <div class="codex-footer">
           <div class="codex-footer-status">
-            <span>Tournament Phase:</span>
-            <strong class="text-gold">${tournament.phase === 'phase_1_qualification' ? 'Phase 1: Free-for-All' : 'Phase 2: Conquest'}</strong>
+            <span>Guild tournament</span>
+            <strong class="text-gold">Biweekly</strong>
           </div>
           <div class="codex-footer-status">
             <span>Commander Status:</span>
@@ -263,7 +263,7 @@ function initApp() {
         });
         break;
       case 'tournament':
-        renderTournamentHub(contentEl);
+        disposeArena = mountGuildLobby(contentEl);
         break;
       case 'guild':
         renderGuildHall(contentEl);
@@ -294,6 +294,7 @@ function initApp() {
     toggleSidebar(false);
   });
 
+  root.addEventListener('open-guild-tournament', () => switchTab('tournament'));
   renderNavbar();
   renderSidebar();
   switchTab('arena');

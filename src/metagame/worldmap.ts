@@ -42,11 +42,7 @@ export function renderWorldMap(container: HTMLElement, onSelectRegionForMatch?: 
         <div class="map-title-block">
           <h2>🌍 Global War Map: 32 Conquerable Territories</h2>
           <p class="map-subtitle">
-            Tournament Season 10 &bull; 
-            <span class="badge ${tournament.phase === 'phase_2_conquest' ? 'badge-gold' : 'badge-blue'}">
-              ${tournament.phase === 'phase_1_qualification' ? 'Phase 1: Free-For-All' : tournament.phase === 'phase_2_conquest' ? 'Phase 2: Base Defense & Conquest' : 'Season Lockout'}
-            </span>
-            &bull; Day ${tournament.currentDay}/${tournament.totalDays || 30}
+            Practice map · Open the Tournament Hub for guild ownership and standings.
           </p>
         </div>
         <div class="map-stats-chips">
@@ -225,7 +221,7 @@ export function renderWorldMap(container: HTMLElement, onSelectRegionForMatch?: 
             `
             : `
               <button class="btn btn-challenge full-width" id="btn-challenge-territory">
-                ⚔️ CHALLENGE FOR TERRITORY (${user.dailyChallengesUsed}/${user.dailyChallengesMax} TODAY)
+                Open guild tournament challenges
               </button>
             `
         }
@@ -248,17 +244,7 @@ export function renderWorldMap(container: HTMLElement, onSelectRegionForMatch?: 
     // Challenge button handler
     const challengeBtn = inspectorEl.querySelector('#btn-challenge-territory');
     challengeBtn?.addEventListener('click', () => {
-      const result = metagame.initiateTerritoryChallenge(reg.id);
-      if (!result.ok) {
-        alert(`Cannot initiate challenge: ${result.reason}`);
-        return;
-      }
-      if (result.queue) {
-        alert(`Defending guild has no online members! ${result.reason}`);
-        renderWorldMap(container, onSelectRegionForMatch);
-        return;
-      }
-      if (onSelectRegionForMatch) onSelectRegionForMatch(reg);
+      container.dispatchEvent(new CustomEvent('open-guild-tournament',{bubbles:true}));
     });
 
     const previewBtn = inspectorEl.querySelector('#btn-quick-preview-board');

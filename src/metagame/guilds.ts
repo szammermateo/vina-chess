@@ -37,7 +37,7 @@ export function renderGuildHall(container: HTMLElement) {
             </div>
             <p class="card-desc">
               Founding a guild grants you the <strong>King (Rank 12)</strong> title, promotion authority over 12 ranks, 
-              and tournament roster sign-up rights (up to 20 spots).
+              and access to guild coordination.
             </p>
 
             <form id="form-create-guild" class="guild-form">
@@ -188,7 +188,7 @@ export function renderGuildHall(container: HTMLElement) {
           <div class="guild-stats-ribbon">
             <div class="ribbon-stat">👥 Capacity: <strong>${guild.members.length} / ${guild.maxCapacity}</strong> <small>(Max 200)</small></div>
             <div class="ribbon-stat">💰 Treasury: <strong>${guild.treasuryCoins} Coins</strong></div>
-            <div class="ribbon-stat">⚔️ Tournament Spots: <strong>${guild.rosterSpotsCount} / 20 Unlocked</strong></div>
+            <div class="ribbon-stat">Guild tournament limit: <strong>70 registered spots</strong></div>
             <div class="ribbon-stat">🏰 Controlled Bases: <strong>${guild.baseRegionsCount} Territories</strong></div>
           </div>
         </div>
@@ -200,7 +200,7 @@ export function renderGuildHall(container: HTMLElement) {
                   🚩 Renew War Banner ($50/mo)
                 </button>
                 <button class="btn btn-outline btn-sm full-width" id="btn-add-roster-spot">
-                  ➕ Buy Roster Spot (+$25)
+                  Register guild tournament spots
                 </button>
               `
               : `
@@ -235,7 +235,7 @@ export function renderGuildHall(container: HTMLElement) {
             .join('')}
         </div>
         <div class="rank-rule-note">
-          🔒 <strong>Permission Rule:</strong> Only the Guild Leader can promote players to any rank. Only <strong>Elite Members</strong> (Rank 4/Squad Leader and above) can be assigned to tournament spots, accept challenges, and defend maps!
+          Only the guild leader can promote members. Manage tournament registrations and defenders in the Tournament Hub.
         </div>
       </div>
 
@@ -329,7 +329,7 @@ export function renderGuildHall(container: HTMLElement) {
                                           .join('')}
                                       </select>
                                       <button class="btn btn-xs ${m.tournamentAssigned ? 'btn-danger' : 'btn-primary'} btn-toggle-roster" data-user-id="${m.userId}" data-assigned="${m.tournamentAssigned}">
-                                        ${m.tournamentAssigned ? 'Remove Roster' : 'Assign Roster'}
+                                        Manage tournament roster
                                       </button>
                                     </div>
                                   `
@@ -364,18 +364,8 @@ export function renderGuildHall(container: HTMLElement) {
     });
   });
 
-  // Roster assignment events
   container.querySelectorAll('.btn-toggle-roster').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      const targetUserId = (e.currentTarget as HTMLElement).getAttribute('data-user-id')!;
-      const currentlyAssigned = (e.currentTarget as HTMLElement).getAttribute('data-assigned') === 'true';
-      try {
-        metagame.assignTournamentRoster(targetUserId, !currentlyAssigned);
-        renderGuildHall(container);
-      } catch (err: any) {
-        alert(err.message);
-      }
-    });
+    btn.addEventListener('click', () => container.dispatchEvent(new CustomEvent('open-guild-tournament', { bubbles: true })));
   });
 
   // Banner renewal
@@ -391,13 +381,7 @@ export function renderGuildHall(container: HTMLElement) {
 
   // Add roster spot
   container.querySelector('#btn-add-roster-spot')?.addEventListener('click', () => {
-    try {
-      metagame.registerGuildTournamentRoster(1);
-      alert('Added 1 roster spot!');
-      renderGuildHall(container);
-    } catch (err: any) {
-      alert(err.message);
-    }
+    container.dispatchEvent(new CustomEvent('open-guild-tournament',{bubbles:true}));
   });
 
   // Leave guild

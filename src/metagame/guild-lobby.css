@@ -1,0 +1,44 @@
+.guild-league {
+  max-width: 76rem;
+  margin: auto;
+}
+.guild-league .card {
+  padding: 1rem;
+  margin: 1rem 0;
+}
+.guild-league select,
+.guild-league input,
+.guild-league button {
+  margin: 0.25rem;
+}
+.guild-battle-board {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  max-width: 42rem;
+}
+.guild-battle-board button {
+  position: relative;
+  aspect-ratio: 1;
+  margin: 0;
+  padding: 0;
+  background: #e5ca99;
+  border: 1px solid #76593b;
+}
+.guild-battle-board button:nth-child(even) {
+  background: #a47a50;
+}
+.guild-battle-board .legal {
+  outline: 3px solid #226a46;
+  outline-offset: -4px;
+}
+.guild-battle-board .piece {
+  position: absolute;
+  inset: 3%;
+  width: 94%;
+  height: 94%;
+}
+.guild-battle-board img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
