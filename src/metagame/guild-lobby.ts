@@ -8,6 +8,7 @@ interface Seat {
   id: string;
   guild: string;
   paid: number;
+  registered: number;
   wins: number;
   losses: number;
   disputed: number;
@@ -175,7 +176,7 @@ export function mountGuildLobby(root: HTMLElement) {
     };
     const now = Date.now(),
       until = now < l.opens ? l.opens : l.phase === 'registration' ? l.start : l.end;
-    const registered = players.filter((p) => p.paid).length;
+    const registered = players.filter((p) => p.registered).length;
     const summary = section('Tournament lobby');
     summary.append(
       leagues,
@@ -212,7 +213,7 @@ export function mountGuildLobby(root: HTMLElement) {
       if (a.rank === 12 && l.phase === 'registration') {
         options(
           roster,
-          state.roster.filter((p) => !players.some((x) => x.id === p.id && x.paid)).map((p) => p.id),
+          state.roster.filter((p) => !players.some((x) => x.id === p.id && x.registered)).map((p) => p.id),
         );
         const quote = element('span');
         const price = () => {
@@ -230,7 +231,10 @@ export function mountGuildLobby(root: HTMLElement) {
           ),
         );
       }
-      if (!me) reg.append(button('Join as guild outsider', () => void act('outsider')));
+      const vacancy = registered < 1000 && players.filter(p => p.guild === a.guild && p.registered).length < 70;
+      if ((!me || (!me.registered && !me.outFlag && vacancy)) && ['registration','active'].includes(l.phase)) {
+        reg.append(button(vacancy ? 'Claim open tournament spot' : 'Join as guild outsider', () => void act('outsider')));
+      }
     }
     const canFight = a && me && !me.outFlag && l.phase === 'active';
     if (canFight) {
@@ -247,7 +251,7 @@ export function mountGuildLobby(root: HTMLElement) {
           () => void act('challenge', { target: target.value, kind: 'elimination', mode: mode.value }),
         ),
       );
-      if (!me.paid)
+      if (!me.registered && !me.qualified)
         controls.append(
           button(
             'Draw qualification opponent',
@@ -257,7 +261,7 @@ export function mountGuildLobby(root: HTMLElement) {
       controls.append(
         element(
           'p',
-          me.paid
+          me.registered
             ? 10 - state.used.length + ' daily challenges remaining'
             : 7 - state.used.filter((x) => x.kind === 'territory').length + ' daily map challenges remaining',
         ),
@@ -340,7 +344,7 @@ export function mountGuildLobby(root: HTMLElement) {
             ' · ' +
             p.status +
             ' · ' +
-            (p.paid ? 'Registered' : p.qualified ? 'Qualified, awaiting spot' : 'Outsider') +
+            (p.paid ? 'Paid spot' : p.registered ? 'Awarded spot' : p.qualified ? 'Qualified, awaiting spot' : 'Outsider') +
             ' · ' +
             (p.outFlag ? 'Eliminated' : p.losses + ' eligible losses') +
             (p.disputed ? ' · ' + p.disputed + ' under review' : ''),

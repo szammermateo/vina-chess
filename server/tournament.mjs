@@ -36,6 +36,10 @@ export function openLeague(path, { lossLimit = 7 } = {}) {
     CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY,account TEXT REFERENCES accounts,cents INTEGER,status TEXT DEFAULT 'pending');
     CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY,account TEXT REFERENCES accounts,item TEXT,uses INTEGER DEFAULT 20);
   `);
+  // Existing paid entries retain their funding history when free seats are introduced.
+  const playerColumns = db.prepare('PRAGMA table_xinfo(players)').all().map(row => row.name);
+  if (!playerColumns.includes('awarded')) db.exec('ALTER TABLE players ADD COLUMN awarded INTEGER NOT NULL DEFAULT 0');
+  if (!playerColumns.includes('registered')) db.exec('ALTER TABLE players ADD COLUMN registered INTEGER GENERATED ALWAYS AS (paid=1 OR awarded=1) VIRTUAL');
   const battleColumns = db.prepare('PRAGMA table_info(battles)').all().map(row => row.name);
   for (const column of ['acceptedAt','followUpUntil']) {
     if (!battleColumns.includes(column)) db.exec('ALTER TABLE battles ADD COLUMN '+column+' INTEGER');
@@ -98,7 +102,7 @@ export function openLeague(path, { lossLimit = 7 } = {}) {
     );
   const busy = (id) => !!one("SELECT 1 FROM battles WHERE status='playing' AND (red=? OR blue=?)", id, id);
   const online = (p, now) => p && p.seen > now - 45000 && !busy(p.id);
-  const count = (t) => one('SELECT count(*) n FROM players WHERE t=? AND paid=1', t).n;
+  const count = (t) => one('SELECT count(*) n FROM players WHERE t=? AND registered=1', t).n;
   function lobby(opens) {
     const t = Number(
       run(
@@ -230,7 +234,7 @@ export function openLeague(path, { lossLimit = 7 } = {}) {
         new Set(ids).size === ids.length,
       'Select distinct members as guild leader.',
     );
-    const own = members(l.id, a.guild).filter((x) => x.paid);
+    const own = members(l.id, a.guild).filter((x) => x.registered);
     requireRule(
       own.length || (ids.includes(a.id) && ids.length >= 3),
       'Include the leader and at least two members.',
@@ -238,7 +242,7 @@ export function openLeague(path, { lossLimit = 7 } = {}) {
     requireRule(own.length + ids.length <= 70, 'Guild limit is 70.');
     for (const id of ids)
       requireRule(
-        one('SELECT 1 FROM accounts WHERE id=? AND guild=?', id, a.guild) && !player(l.id, id)?.paid,
+        one('SELECT 1 FROM accounts WHERE id=? AND guild=?', id, a.guild) && !player(l.id, id)?.registered,
         'Invalid or already registered member.',
       );
     let t = l.id;
@@ -255,7 +259,7 @@ export function openLeague(path, { lossLimit = 7 } = {}) {
     for (const id of ids) {
       requireRule(
         !one(
-          'SELECT 1 FROM players p JOIN leagues l ON l.id=p.t WHERE p.id=? AND (p.t<>? OR p.paid=1) AND l.opens=(SELECT opens FROM leagues WHERE id=?)',
+          'SELECT 1 FROM players p JOIN leagues l ON l.id=p.t WHERE p.id=? AND (p.t<>? OR p.registered=1) AND l.opens=(SELECT opens FROM leagues WHERE id=?)',
           id,
           t,
           t,
@@ -290,7 +294,7 @@ export function openLeague(path, { lossLimit = 7 } = {}) {
     const pending = (id) =>
       one("SELECT count(*) n FROM battles WHERE t=? AND status='pending' AND (red=? OR blue=?)", t, id, id).n;
     if (b.kind === 'qualification') {
-      requireRule(!p.paid && !p.qualified, 'Only an unqualified outsider can apply.');
+      requireRule(!p.registered && !p.qualified, 'Only an unqualified outsider can apply.');
       const rivals = all(
         'SELECT p.id,a.seen,EXISTS(SELECT 1 FROM maps m WHERE m.t=p.t AND defender=p.id) holds FROM players p JOIN accounts a USING(id) WHERE t=? AND paid=1 AND outFlag=0 AND guild<>? ORDER BY holds',
         t,
@@ -309,9 +313,9 @@ export function openLeague(path, { lossLimit = 7 } = {}) {
       a.id,
       Math.floor(now / DAY) * DAY,
     );
-    requireRule(!p.paid || used.length < 10, 'Daily challenge limit reached.');
+    requireRule(!p.registered || used.length < 10, 'Daily challenge limit reached.');
     requireRule(
-      p.paid || !map || used.filter((x) => x.kind === 'territory').length < 7,
+      p.registered || !map || used.filter((x) => x.kind === 'territory').length < 7,
       'Daily map limit reached.',
     );
     if (b.mode === 'live')
@@ -343,7 +347,7 @@ export function openLeague(path, { lossLimit = 7 } = {}) {
     const winner = player(c.t, game.winner === 'red' ? c.red : c.blue);
     const loser = player(c.t, game.winner === 'red' ? c.blue : c.red);
     run('UPDATE players SET wins=wins+1 WHERE t=? AND id=?', c.t, winner.id);
-    const disputed = loser.paid && !winner.paid;
+    const disputed = loser.registered && !winner.registered;
     run(
       'UPDATE players SET losses=losses+?,disputed=disputed+?,streak=0 WHERE t=? AND id=?',
       disputed ? 0 : 1,
@@ -351,7 +355,7 @@ export function openLeague(path, { lossLimit = 7 } = {}) {
       c.t,
       loser.id,
     );
-    const threshold = loser.paid ? one('SELECT lossLimit FROM leagues WHERE id=?', c.t).lossLimit : 7;
+    const threshold = loser.registered ? one('SELECT lossLimit FROM leagues WHERE id=?', c.t).lossLimit : 7;
     if (!disputed && loser.losses + 1 >= threshold) {
       run('UPDATE players SET outFlag=1 WHERE t=? AND id=?', c.t, loser.id);
       run('UPDATE maps SET defender=NULL WHERE t=? AND defender=?', c.t, loser.id);
@@ -436,7 +440,17 @@ export function openLeague(path, { lossLimit = 7 } = {}) {
             members(l.id, a.guild).some((p) => p.rank === 12 && p.paid),
           'Leader registration required.',
         );
-        run('INSERT INTO players(t,id,paid) VALUES(?,?,0)', l.id, id);
+        const existing = player(l.id, id);
+        requireRule(!existing?.outFlag && !existing?.registered, 'Already registered or eliminated.');
+        const otherLobby = one('SELECT 1 FROM players p JOIN leagues l ON l.id=p.t WHERE p.id=? AND p.t<>? AND l.opens=?', id, l.id, l.opens);
+        requireRule(!otherLobby, 'Already entered in this cycle.');
+        const hasVacancy = count(l.id) < 1000 && members(l.id, a.guild).filter(m => m.registered).length < 70;
+        if (!existing) run('INSERT INTO players(t,id,paid) VALUES(?,?,0)', l.id, id);
+        if (hasVacancy) {
+          run('UPDATE players SET awarded=1, qualified=0, streak=0 WHERE t=? AND id=?', l.id, id);
+          run("UPDATE battles SET status='closed' WHERE t=? AND red=? AND kind='qualification' AND status IN ('pending','scheduled')", l.id,id);
+          notify(l.id, [id], 'You received an open tournament spot.');
+        }
         return;
       }
       const p = player(l.id, id);

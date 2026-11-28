@@ -31,7 +31,21 @@ function active(t) {
     league.action(id, { op: 'presence', online: true, t }, start);
 }
 describe('guild tournament service', () => {
-  it('charges the minimum entry atomically and counts paid spots only', () => {
+  it('awards the 1,000th seat without charging a fee and keeps the next entrant an outsider', () => {
+    const t = setup();
+    league.db.exec(`WITH RECURSIVE seq(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM seq WHERE x<993)
+      INSERT INTO accounts(id,guild,rank,email,token)
+      SELECT 'fixture'||x,'group'||(x/60),1,'test@example.test','fixture'||x FROM seq`);
+    league.run("INSERT INTO players(t,id,paid) SELECT ?,id,1 FROM accounts WHERE id LIKE 'fixture%'", t);
+    const ledgerSize = league.one('SELECT count(*) n FROM ledger').n;
+    league.action('North3', {t,op:'outsider'}, opens);
+    league.action('South3', {t,op:'outsider'}, opens);
+    expect(league.one("SELECT paid,registered FROM players WHERE t=? AND id='North3'",t)).toMatchObject({paid:0,registered:1});
+    expect(league.one("SELECT paid,registered FROM players WHERE t=? AND id='South3'",t)).toMatchObject({paid:0,registered:0});
+    expect(league.one('SELECT count(*) n FROM players WHERE t=? AND registered=1',t).n).toBe(1000);
+    expect(league.one('SELECT count(*) n FROM ledger').n).toBe(ledgerSize);
+  });
+  it('charges the minimum entry atomically and distinguishes awarded from paid seats', () => {
     const t = setup();
     expect(league.balance('North0')).toBe(2000);
     expect(() => league.action('North0', { t, op: 'register', ids: ['North3'] }, opens)).toThrow(
