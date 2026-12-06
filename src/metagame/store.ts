@@ -2,6 +2,8 @@
 // Metagame State Store & Persistent Reactive Engine (Fresh Clean State)
 // ============================================================================
 
+import { supabase } from '../lib/supabase';
+import { api } from '../server/api';
 import { FRESH_MAP_REGIONS } from '../server/db';
 import {
   ActiveMatchMetagameHUD,
@@ -116,6 +118,113 @@ export class MetagameStore {
     this.regions = FRESH_MAP_REGIONS.map((r) => ({ ...r }));
     this.chat = [...FRESH_CHAT];
     this.loadFromStorage();
+    if (typeof window !== 'undefined' && supabase) {
+      void this.hydrateFromSupabase();
+    }
+  }
+
+  public isSupabaseConnected(): boolean {
+    return Boolean(supabase);
+  }
+
+  private rankLevelToEnum(level: number): string {
+    const map: Record<number, string> = {
+      1: 'pikeman',
+      2: 'swordman',
+      3: 'knight',
+      4: 'squad_leader',
+      5: 'royal_guard',
+      6: 'lieutenant',
+      7: 'captain',
+      8: 'brigadier',
+      9: 'general',
+      10: 'marshal',
+      11: 'governor',
+      12: 'king',
+    };
+    return map[level] ?? 'pikeman';
+  }
+
+  private runSupabaseSync(task: () => Promise<void>) {
+    if (!supabase) return;
+    void task().catch((err) => {
+      console.warn('[Supabase sync skipped]', err?.message ?? err);
+    });
+  }
+
+  public async hydrateFromSupabase(): Promise<void> {
+    if (!supabase) return;
+    try {
+      const [userRes, guildsRes, regionsRes, chatRes] = await Promise.all([
+        api.getUser(this.user.id),
+        api.listGuilds(),
+        api.getRegions(),
+        supabase.from('chat_messages').select('*').order('created_at', { ascending: true }).limit(50),
+      ]);
+
+      if (userRes.success && userRes.data) {
+        this.user = {
+          ...this.user,
+          ...userRes.data,
+        };
+      } else {
+        await api.createUser(this.user);
+      }
+
+      if (guildsRes.success && guildsRes.data) {
+        this.allGuilds = guildsRes.data;
+        if (this.user.guildId) {
+          this.guild = this.allGuilds.find((g) => g.id === this.user.guildId) ?? null;
+        }
+      }
+
+      if (regionsRes.success && regionsRes.data && regionsRes.data.length > 0) {
+        this.regions = regionsRes.data;
+      }
+
+      if (!chatRes.error && chatRes.data && chatRes.data.length > 0) {
+        this.chat = chatRes.data.map((row: any) => ({
+          id: row.id,
+          channel: row.channel === 'guild' ? 'guild' : 'global',
+          sender: row.sender_name,
+          senderAvatar: row.sender_avatar ?? '♟️',
+          rankBadge: row.rank_badge ?? undefined,
+          vipTier: row.vip_tier ?? undefined,
+          text: row.message_text,
+          timestamp: row.created_at
+            ? new Date(row.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : '',
+          isSystem: Boolean(row.is_system),
+        }));
+      }
+
+      this.notify();
+    } catch (err: any) {
+      console.warn('[Supabase hydrate failed]', err?.message ?? err);
+    }
+  }
+
+  private syncUserAndWalletToSupabase() {
+    const u = this.user;
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase.from('users').upsert({
+        id: u.id,
+        username: u.username,
+        avatar: u.avatar,
+        vip_tier: u.vipTier,
+        wins: u.wins,
+        consecutive_losses: u.consecutiveLosses,
+        total_losses: u.totalLosses,
+        is_eliminated: u.isEliminated,
+        daily_challenges_used: u.dailyChallengesUsed,
+        daily_challenges_max: u.dailyChallengesMax,
+      });
+      await supabase.from('wallets').upsert({
+        user_id: u.id,
+        game_coins: u.gameCoins,
+      });
+    });
   }
 
   public resetAllToFresh() {
@@ -287,6 +396,32 @@ export class MetagameStore {
     this.user.dailyChallengesMax = 5; // Guild Leader gets 5/day
 
     this.addChatMessage('global', 'System', '🛡️', `🚩 New Guild Founded: [${newGuild.tag}] "${newGuild.name}" led by ${this.user.username}!`, true);
+    this.syncUserAndWalletToSupabase();
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase.from('guilds').upsert({
+        id: newGuild.id,
+        name: newGuild.name,
+        tag: newGuild.tag,
+        leader_id: newGuild.leaderId,
+        vip_tier: newGuild.vipTier,
+        is_vip3_immortal: newGuild.isImmortalVIP3,
+        banner_url: newGuild.bannerUrl,
+        banner_active: newGuild.bannerActive,
+        max_capacity: newGuild.maxCapacity,
+        treasury_coins: newGuild.treasuryCoins,
+        roster_spots_count: newGuild.rosterSpotsCount,
+        base_regions_count: newGuild.baseRegionsCount,
+      });
+      await supabase.from('guild_members').upsert({
+        guild_id: newGuild.id,
+        user_id: this.user.id,
+        rank: this.rankLevelToEnum(12),
+        rank_level: 12,
+        is_online: true,
+        tournament_assigned: true,
+      });
+    });
     this.notify();
     return newGuild;
   }
@@ -316,17 +451,35 @@ export class MetagameStore {
     this.user.dailyChallengesMax = 3; // Standard member gets 3 challenges/day
 
     this.addChatMessage('guild', 'System', '🛡️', `👋 ${this.user.username} enlisted in [${target.tag}] as Rank 1: Pike man.`, true);
+    this.syncUserAndWalletToSupabase();
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase.from('guild_members').upsert({
+        guild_id: target.id,
+        user_id: this.user.id,
+        rank: 'pikeman',
+        rank_level: 1,
+        is_online: true,
+        tournament_assigned: false,
+      });
+    });
     this.notify();
   }
 
   public leaveGuild() {
     if (!this.guild) return;
+    const oldGuildId = this.guild.id;
     this.guild.members = this.guild.members.filter((m) => m.userId !== this.user.id);
     this.guild = null;
     this.user.guildId = undefined;
     this.user.guildRankLevel = undefined;
     this.user.isGuildLeader = false;
     this.user.dailyChallengesMax = 7; // Reset to Solo 7/day
+    this.syncUserAndWalletToSupabase();
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase.from('guild_members').delete().eq('guild_id', oldGuildId).eq('user_id', this.user.id);
+    });
     this.notify();
   }
 
@@ -340,6 +493,15 @@ export class MetagameStore {
     member.rankLevel = Math.max(1, Math.min(12, newRankLevel));
     const rankInfo = GUILD_RANKS[member.rankLevel];
     this.addChatMessage('guild', 'System', '🛡️', `🎖️ ${member.username} was promoted to Rank ${member.rankLevel}: ${rankInfo.name} (${rankInfo.vietnamese}).`, true);
+    const guildId = this.guild.id;
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase
+        .from('guild_members')
+        .update({ rank_level: member.rankLevel, rank: this.rankLevelToEnum(member.rankLevel) })
+        .eq('guild_id', guildId)
+        .eq('user_id', targetUserId);
+    });
     this.notify();
   }
 
@@ -355,6 +517,15 @@ export class MetagameStore {
     }
 
     member.tournamentAssigned = assign;
+    const guildId = this.guild.id;
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase
+        .from('guild_members')
+        .update({ tournament_assigned: assign })
+        .eq('guild_id', guildId)
+        .eq('user_id', targetUserId);
+    });
     this.notify();
   }
 
@@ -369,6 +540,18 @@ export class MetagameStore {
     this.user.gameCoins -= 50;
     this.guild.bannerActive = true;
     this.addChatMessage('guild', 'System', '🛡️', `🚩 Guild War Banner renewed for $50/mo.`, true);
+    const guildId = this.guild.id;
+    this.syncUserAndWalletToSupabase();
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase.from('guilds').update({ banner_active: true }).eq('id', guildId);
+      await supabase.from('coin_transactions').insert({
+        user_id: this.user.id,
+        amount: -50,
+        transaction_type: 'banner_renewal',
+        description: 'Guild War Banner ($50/mo)',
+      });
+    });
     this.notify();
   }
 
@@ -377,12 +560,23 @@ export class MetagameStore {
     if (amountUSD < 20) throw new Error('Minimum coin purchase is 20 coins ($20).');
     this.user.gameCoins += amountUSD;
     this.addChatMessage('global', 'System', '🌐', `💰 ${this.user.username} deposited ${amountUSD} Game Coins.`, true);
+    this.syncUserAndWalletToSupabase();
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase.from('coin_transactions').insert({
+        user_id: this.user.id,
+        amount: amountUSD,
+        transaction_type: 'purchase',
+        description: `Deposited ${amountUSD} Game Coins`,
+      });
+    });
     this.saveToStorage();
     this.notify();
   }
 
   public resetCoins() {
     this.user.gameCoins = 0.00;
+    this.syncUserAndWalletToSupabase();
     this.saveToStorage();
     this.notify();
   }
@@ -399,6 +593,26 @@ export class MetagameStore {
       this.guild.isImmortalVIP3 = true;
       this.addChatMessage('global', 'System', '🌐', `✨ Guild "${this.guild.name}" has acquired VIP 3 IMMORTAL STATUS!`, true);
     }
+    this.syncUserAndWalletToSupabase();
+    const guildId = this.guild?.id;
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase.from('user_vip_subscriptions').insert({
+        user_id: this.user.id,
+        tier,
+        monthly_cost: plan.priceMonthly,
+        is_active: true,
+      });
+      await supabase.from('coin_transactions').insert({
+        user_id: this.user.id,
+        amount: -plan.priceMonthly,
+        transaction_type: 'vip_upgrade',
+        description: `Upgraded to ${plan.name}`,
+      });
+      if (tier === 'vip_3' && guildId) {
+        await supabase.from('guilds').update({ vip_tier: 'vip_3', is_vip3_immortal: true }).eq('id', guildId);
+      }
+    });
     this.notify();
   }
 
@@ -467,6 +681,22 @@ export class MetagameStore {
     this.user.dailyChallengesMax = 7;
     this.tournament.totalSpotsFilled += 1;
     this.addChatMessage('global', 'System', '🌐', `⚔️ ${this.user.username} registered as a Solo Challenger ($25 entry fee paid).`, true);
+    this.syncUserAndWalletToSupabase();
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase.from('tournament_registrations').upsert({
+        tournament_id: 'season_active',
+        user_id: this.user.id,
+        reg_type: 'solo',
+        is_guild_spot: false,
+      });
+      await supabase.from('coin_transactions').insert({
+        user_id: this.user.id,
+        amount: -25,
+        transaction_type: 'tournament_entry',
+        description: 'Solo tournament entry',
+      });
+    });
     this.notify();
   }
 
@@ -491,6 +721,19 @@ export class MetagameStore {
     this.guild.rosterSpotsCount += additionalSpots;
     this.tournament.totalSpotsFilled = Math.min(32, this.tournament.totalSpotsFilled + additionalSpots);
     this.addChatMessage('guild', 'System', '🛡️', `Guild leader unlocked ${additionalSpots} tournament roster spots (Total spots: ${this.guild.rosterSpotsCount}).`, true);
+    const guildId = this.guild.id;
+    const spotsCount = this.guild.rosterSpotsCount;
+    this.syncUserAndWalletToSupabase();
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase.from('guilds').update({ roster_spots_count: spotsCount }).eq('id', guildId);
+      await supabase.from('coin_transactions').insert({
+        user_id: this.user.id,
+        amount: -cost,
+        transaction_type: 'guild_entry',
+        description: `Unlocked ${additionalSpots} guild tournament spots`,
+      });
+    });
     this.notify();
   }
 
@@ -531,6 +774,15 @@ export class MetagameStore {
       swordOfJusticePending: false,
     };
     this.addChatMessage('global', 'System', '⚔️', `⚔️ BATTLE COMMENCED: ${this.user.username} challenged for ${reg.name} (${reg.continent})!`, true);
+    this.syncUserAndWalletToSupabase();
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase
+        .from('tournament_region_ownership')
+        .update({ under_attack: true })
+        .eq('tournament_id', 'season_active')
+        .eq('region_id', reg.id);
+    });
     this.notify();
     return { ok: true };
   }
@@ -567,10 +819,39 @@ export class MetagameStore {
       }
     }
     this.activeMatchHUD = null;
+    this.syncUserAndWalletToSupabase();
+    if (reg) {
+      const guildId = this.guild?.id ?? null;
+      this.runSupabaseSync(async () => {
+        if (!supabase) return;
+        await supabase
+          .from('tournament_region_ownership')
+          .update({
+            owner_user_id: won ? this.user.id : undefined,
+            owner_guild_id: won ? guildId : undefined,
+            owner_name: reg.currentOwnerName,
+            owner_type: reg.currentOwnerType,
+            defense_garrison: reg.garrisonDefense,
+            under_attack: false,
+          })
+          .eq('tournament_id', 'season_active')
+          .eq('region_id', reg.id);
+      });
+    }
     this.notify();
   }
 
   // --- Abilities Activation in Chess Match ---
+  private syncInventoryItemUses(item: InventoryItem) {
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase
+        .from('user_item_inventory')
+        .update({ remaining_uses: item.remainingUses })
+        .eq('id', item.id);
+    });
+  }
+
   public useRolex(color: 'red' | 'blue'): boolean {
     const item = this.user.inventory.find((i) => i.type === 'rolex' || i.type === 'golden_rolex');
     if (!item || item.remainingUses <= 0) {
@@ -586,6 +867,7 @@ export class MetagameStore {
     this.activeMatchHUD.rolexUsesLeftThisMatch[color] -= 1;
     const pauseMs = 10 * 60 * 1000;
     this.activeMatchHUD.pausedUntil = Date.now() + pauseMs;
+    this.syncInventoryItemUses(item);
     this.notify();
     return true;
   }
@@ -604,6 +886,7 @@ export class MetagameStore {
       return false;
     }
     item.remainingUses -= 1;
+    this.syncInventoryItemUses(item);
     this.notify();
     return true;
   }
@@ -615,6 +898,7 @@ export class MetagameStore {
       return false;
     }
     item.remainingUses -= 1;
+    this.syncInventoryItemUses(item);
     this.notify();
     return true;
   }
@@ -629,6 +913,7 @@ export class MetagameStore {
     if (this.activeMatchHUD) {
       this.activeMatchHUD.swordOfJusticePending = true;
     }
+    this.syncInventoryItemUses(item);
     this.notify();
     return true;
   }
@@ -651,10 +936,12 @@ export class MetagameStore {
 
     this.user.gameCoins -= info.price;
     const existing = this.user.inventory.find((i) => i.type === type);
+    let syncedItem: InventoryItem;
     if (existing) {
       existing.remainingUses = Math.min(20, existing.remainingUses + 20);
+      syncedItem = existing;
     } else {
-      this.user.inventory.push({
+      syncedItem = {
         id: `inv_${Date.now()}_${type}`,
         type: type as any,
         name: info.name,
@@ -665,10 +952,32 @@ export class MetagameStore {
         icon: info.icon,
         isTradable: true,
         isRedeemable: true,
-      });
+      };
+      this.user.inventory.push(syncedItem);
     }
 
     this.addChatMessage('global', 'System', '🛍️', `${this.user.username} acquired ${info.name} (20 uses).`, true);
+    this.syncUserAndWalletToSupabase();
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase.from('user_item_inventory').upsert({
+        id: syncedItem.id,
+        user_id: this.user.id,
+        item_type: syncedItem.type,
+        name: syncedItem.name,
+        remaining_uses: syncedItem.remainingUses,
+        max_uses: syncedItem.maxUses,
+        unit_price_usd: syncedItem.priceUSD,
+        description: syncedItem.description,
+        icon: syncedItem.icon,
+      });
+      await supabase.from('coin_transactions').insert({
+        user_id: this.user.id,
+        amount: -info.price,
+        transaction_type: 'gift_buy',
+        description: `Purchased ${info.name}`,
+      });
+    });
     this.notify();
   }
 
@@ -676,8 +985,22 @@ export class MetagameStore {
     const item = this.user.inventory.find((i) => i.id === itemId);
     if (!item) throw new Error('Item not found in inventory.');
     const refundUSD = (item.priceUSD * (item.remainingUses / item.maxUses)).toFixed(2);
+    const remainingBeforeCashout = item.remainingUses;
     item.remainingUses = 0;
     this.addChatMessage('global', 'System', '🏦', `Cashout request submitted: $${refundUSD} USD via ${paymentMethod} sent to Webmaster queue.`, true);
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase.from('user_item_inventory').update({ remaining_uses: 0 }).eq('id', item.id);
+      await supabase.from('webmaster_cashout_requests').insert({
+        user_id: this.user.id,
+        inventory_item_id: item.id,
+        item_type: item.type,
+        remaining_uses: remainingBeforeCashout,
+        requested_amount_usd: Number(refundUSD),
+        payment_method: paymentMethod,
+        payment_details: paymentDetails,
+      });
+    });
     this.notify();
     return `Ticket #WMO-${Math.floor(Math.random() * 899999 + 100000)}: $${refundUSD} USD requested via ${paymentMethod}. Webmaster review dispatched.`;
   }
@@ -697,6 +1020,23 @@ export class MetagameStore {
     };
     this.chat.push(msg);
     if (this.chat.length > 50) this.chat.shift();
+    const guildId = channel === 'guild' ? (this.guild?.id ?? null) : null;
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase.from('chat_messages').insert({
+        id: msg.id,
+        lobby_id: channel === 'global' ? 'lobby_global' : null,
+        channel,
+        guild_id: guildId,
+        user_id: isSystem ? null : this.user.id,
+        sender_name: sender,
+        sender_avatar: senderAvatar,
+        rank_badge: msg.rankBadge ?? null,
+        vip_tier: msg.vipTier ?? null,
+        message_text: text,
+        is_system: isSystem,
+      });
+    });
     this.notify();
   }
 
@@ -706,6 +1046,16 @@ export class MetagameStore {
     }
     this.user.gameCoins -= cost;
     this.addChatMessage('global', 'Spectator', '👀', `🎁 ${this.user.username} showered ${targetName} with a ${giftName} (${cost} coins)! ✨`, true);
+    this.syncUserAndWalletToSupabase();
+    this.runSupabaseSync(async () => {
+      if (!supabase) return;
+      await supabase.from('match_spectator_gifts').insert({
+        sender_user_id: this.user.id,
+        target_player_name: targetName,
+        gift_name: giftName,
+        coin_cost: cost,
+      });
+    });
     this.notify();
   }
 }

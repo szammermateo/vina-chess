@@ -3,3 +3,6 @@ dist/
 .claude/
 .vscode/
 *.log
+.env
+.env.local
+.env.*.local
