@@ -4,6 +4,9 @@
 // ============================================================================
 
 import './style.css';
+import type { Session } from '@supabase/supabase-js';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
+import { getViteLoginPageUrl, signOutAndRedirect } from './login';
 import { renderGuildHall } from './metagame/guilds';
 import { renderSocialHub } from './metagame/social';
 import { metagame } from './metagame/store';
@@ -16,6 +19,75 @@ import { music } from './ui/music';
 import { mountLeaderboards } from './ui/leaderboards';
 
 type AppTab = 'arena' | 'map' | 'tournament' | 'guild' | 'social' | 'store' | 'leaderboards';
+
+/**
+ * Checks whether the current URL carries an OAuth callback payload that
+ * `@supabase/supabase-js` (`detectSessionInUrl: true`) is still exchanging.
+ */
+function hasPendingOAuthCallback(): boolean {
+  const hash = window.location.hash;
+  const search = window.location.search;
+  return (
+    hash.includes('access_token=') ||
+    hash.includes('error=') ||
+    search.includes('code=') ||
+    search.includes('error=')
+  );
+}
+
+/**
+ * Resolves the active Supabase session, waiting briefly if an OAuth callback
+ * token/code in the URL is still being finalized.
+ */
+async function resolveAuthenticatedSession(): Promise<Session | null> {
+  if (!supabase || !isSupabaseConfigured) {
+    return null;
+  }
+
+  const { data } = await supabase.auth.getSession();
+  if (data.session) {
+    return data.session;
+  }
+
+  if (!hasPendingOAuthCallback()) {
+    return null;
+  }
+
+  return new Promise<Session | null>((resolve) => {
+    let settled = false;
+    const finish = (session: Session | null) => {
+      if (settled) return;
+      settled = true;
+      subscription.unsubscribe();
+      window.clearTimeout(timer);
+      resolve(session);
+    };
+
+    const {
+      data: { subscription },
+    } = supabase!.auth.onAuthStateChange((_event, session) => {
+      if (session) {
+        finish(session);
+      }
+    });
+
+    const timer = window.setTimeout(async () => {
+      const latest = await supabase!.auth.getSession();
+      finish(latest.data.session ?? null);
+    }, 3500);
+  });
+}
+
+function redirectToLoginPage(): void {
+  const loginUrl = new URL(getViteLoginPageUrl());
+  // Preserve any OAuth error parameters so login.html can display them
+  const currentParams = new URLSearchParams(window.location.search);
+  const errorDesc = currentParams.get('error_description') || currentParams.get('error');
+  if (errorDesc) {
+    loginUrl.searchParams.set('error_description', errorDesc);
+  }
+  window.location.replace(loginUrl.toString());
+}
 
 function initApp() {
   const root = document.getElementById('app')!;
@@ -97,6 +169,9 @@ function initApp() {
         <div class="vip-pill vip-${user.vipTier}">
           ${user.vipTier.toUpperCase()}
         </div>
+        <button type="button" class="btn-nav-signout" id="btn-nav-signout" title="Sign out of Vina Chess">
+          Sign Out
+        </button>
       </div>
     `;
 
@@ -114,6 +189,10 @@ function initApp() {
 
     navEl.querySelector('#btn-music-toggle')?.addEventListener('click', () => {
       music.toggle();
+    });
+
+    navEl.querySelector('#btn-nav-signout')?.addEventListener('click', () => {
+      void signOutAndRedirect();
     });
   }
 
@@ -308,4 +387,39 @@ function initApp() {
   music.init();
 }
 
-initApp();
+async function bootGatedApp(): Promise<void> {
+  const root = document.getElementById('app');
+  if (root) {
+    // Render neutral loading gate; main board is never mounted until auth succeeds
+    root.innerHTML = `
+      <div class="auth-gate-loader" role="status" aria-live="polite">
+        <div class="auth-crest" aria-hidden="true">⚔️</div>
+        <p class="auth-eyebrow">VERIFYING COMMANDER SEAL…</p>
+      </div>
+    `;
+  }
+
+  const session = await resolveAuthenticatedSession();
+  if (!session) {
+    redirectToLoginPage();
+    return;
+  }
+
+  // Strip OAuth tokens/codes from the address bar once authenticated
+  if (hasPendingOAuthCallback()) {
+    const cleanUrl = window.location.origin + window.location.pathname;
+    window.history.replaceState({}, document.title, cleanUrl);
+  }
+
+  // Continuously enforce the strict gate if the session expires or is signed out
+  supabase?.auth.onAuthStateChange((event, nextSession) => {
+    if (event === 'SIGNED_OUT' || !nextSession) {
+      redirectToLoginPage();
+    }
+  });
+
+  await metagame.hydrateFromSupabase();
+  initApp();
+}
+
+void bootGatedApp();

@@ -118,7 +118,14 @@ export class MetagameStore {
     this.regions = FRESH_MAP_REGIONS.map((r) => ({ ...r }));
     this.chat = [...FRESH_CHAT];
     this.loadFromStorage();
-<<<<<<< HEAD
+    const rolex = this.user.inventory.find((item) => item.type === 'rolex' || item.type === 'golden_rolex');
+    const companion = this.user.inventory.find((item) => item !== rolex);
+    const retained = rolex ? [rolex, ...(companion ? [companion] : [])] : [];
+    for (const item of this.user.inventory) {
+      if (!retained.includes(item)) this.user.gameCoins += item.priceUSD * Math.min(1, Math.max(0, item.remainingUses / (item.maxUses || 1)));
+    }
+    this.user.inventory = retained;
+    this.saveToStorage();
     if (typeof window !== 'undefined' && supabase) {
       void this.hydrateFromSupabase();
     }
@@ -236,22 +243,12 @@ export class MetagameStore {
         daily_challenges_used: u.dailyChallengesUsed,
         daily_challenges_max: u.dailyChallengesMax,
       });
-      await supabase.from('wallets').upsert({
-        user_id: u.id,
-        game_coins: u.gameCoins,
+        await supabase.from('wallets').upsert({
+          user_id: u.id,
+          game_coins: u.gameCoins,
+        });
       });
-    });
-=======
-    const rolex = this.user.inventory.find((item) => item.type === 'rolex' || item.type === 'golden_rolex');
-    const companion = this.user.inventory.find((item) => item !== rolex);
-    const retained = rolex ? [rolex, ...(companion ? [companion] : [])] : [];
-    for (const item of this.user.inventory) {
-      if (!retained.includes(item)) this.user.gameCoins += item.priceUSD * Math.min(1, Math.max(0, item.remainingUses / (item.maxUses || 1)));
     }
-    this.user.inventory = retained;
-    this.saveToStorage();
->>>>>>> 4a67445 (Fix AI King defenses and item limits, update cannon artwork)
-  }
 
   public resetAllToFresh() {
     try {
@@ -974,9 +971,6 @@ export class MetagameStore {
     }
 
     const existing = this.user.inventory.find((i) => i.type === type);
-<<<<<<< HEAD
-    let syncedItem: InventoryItem;
-=======
     if (!existing) {
       if (this.user.inventory.length >= 2) throw new Error('You can hold at most two items.');
       const hasRolex = this.user.inventory.some((item) => item.type === 'rolex' || item.type === 'golden_rolex');
@@ -984,7 +978,7 @@ export class MetagameStore {
     }
     if (existing && existing.remainingUses >= existing.maxUses) throw new Error('This item already has its maximum uses.');
     this.user.gameCoins -= info.price;
->>>>>>> 4a67445 (Fix AI King defenses and item limits, update cannon artwork)
+    let syncedItem: InventoryItem;
     if (existing) {
       existing.remainingUses = Math.min(20, existing.remainingUses + 20);
       syncedItem = existing;
