@@ -40,11 +40,11 @@ function mapGuildRow(row: any, members: GuildMember[] = []): DBGuild {
   };
 }
 
-function mapMemberRow(m: any): GuildMember {
+function mapMemberRow(m: any, profile?: { username?: string; avatar?: string }): GuildMember {
   return {
     userId: m.user_id,
-    username: m.users?.username ?? 'Player',
-    avatar: m.users?.avatar ?? '♟️',
+    username: profile?.username ?? m.users?.username ?? 'Player',
+    avatar: profile?.avatar ?? m.users?.avatar ?? '♟️',
     rankLevel: Number(m.rank_level ?? 1),
     isOnline: Boolean(m.is_online),
     tournamentAssigned: Boolean(m.tournament_assigned),
@@ -83,14 +83,17 @@ export const api = {
         .order('created_at', { ascending: true });
       if (error) return failure(error.message);
 
-      const { data: memberRows } = await supabase
-        .from('guild_members')
-        .select('*, users(username, avatar)');
+      const { data: memberRows } = await supabase.from('guild_members').select('*');
+      const memberIds = Array.from(new Set((memberRows ?? []).map((m) => m.user_id)));
+      const { data: profiles } = memberIds.length
+        ? await supabase.from('public_profiles').select('id, username, avatar').in('id', memberIds)
+        : { data: [] };
+      const profileMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
 
       const byGuild = new Map<string, GuildMember[]>();
       for (const m of memberRows ?? []) {
         const list = byGuild.get(m.guild_id) ?? [];
-        list.push(mapMemberRow(m));
+        list.push(mapMemberRow(m, profileMap.get(m.user_id)));
         byGuild.set(m.guild_id, list);
       }
       return success((guildRows ?? []).map((g) => mapGuildRow(g, byGuild.get(g.id) ?? [])));
@@ -106,10 +109,15 @@ export const api = {
 
       const { data: memberRows } = await supabase
         .from('guild_members')
-        .select('*, users(username, avatar)')
+        .select('*')
         .eq('guild_id', id);
+      const memberIds = Array.from(new Set((memberRows ?? []).map((m) => m.user_id)));
+      const { data: profiles } = memberIds.length
+        ? await supabase.from('public_profiles').select('id, username, avatar').in('id', memberIds)
+        : { data: [] };
+      const profileMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
 
-      return success(mapGuildRow(g, (memberRows ?? []).map(mapMemberRow)));
+      return success(mapGuildRow(g, (memberRows ?? []).map((m) => mapMemberRow(m, profileMap.get(m.user_id)))));
     }
     return success(db.getGuild(id) || null);
   },

@@ -1,16 +1,14 @@
 -- ============================================================================
--- VINA CHESS (CỜ NHÂN ĐỨC) — SUPABASE POSTGRESQL SCHEMA
+-- VINA CHESS (CỜ NHÂN ĐỨC) — SUPABASE POSTGRESQL SCHEMA (GOOGLE OAUTH / AUTH)
 -- ============================================================================
 -- Built from: vina_chess.db, src/server/*, src/metagame/*, and src/types.ts
 -- Run this script in the Supabase Dashboard -> SQL Editor.
 -- Includes:
 --   1. Core Chess & Metagame ENUM types
---   2. All relational tables (Users, Wallets, VIP, Guilds, Tournaments,
---      32 World Map Regions, Challenges, Live Matches, Moves, Inventory,
---      Cashouts, Chat & Spectators)
---   3. Constraints, Indexes & Triggers
+--   2. All relational tables with public.users(id) -> auth.users(id) (UUID)
+--   3. Constraints, Indexes & Triggers (including on_auth_user_created for Google OAuth)
 --   4. Seed data for the 32 Map Regions, Default Tournament Season & Global Lobby
---   5. GRANTs & Permissive RLS Policies for the `anon` role (pre-auth mode)
+--   5. GRANTs & auth.uid() Row Level Security (RLS) Policies
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -125,11 +123,125 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- ----------------------------------------------------------------------------
--- 2. USERS, WALLETS & VIP SUBSCRIPTIONS
+-- 2. USERS (PROFILES LINKED TO auth.users), WALLETS & VIP SUBSCRIPTIONS
 -- ----------------------------------------------------------------------------
 
+-- ----------------------------------------------------------------------------
+-- 2a. LEGACY UPGRADE (TEXT user ids -> UUID referencing auth.users)
+-- ----------------------------------------------------------------------------
+-- If this database was created by the earlier pre-auth version of this script,
+-- public.users.id (and every user FK column) is TEXT. CREATE TABLE IF NOT EXISTS
+-- would skip those tables, and every auth.uid() policy would then fail with
+-- "operator does not exist: uuid = text". This block converts them in place.
+-- Rows whose user id is not a real auth.users id (e.g. 'usr_player' demo data)
+-- are removed (or nulled for optional references). No-op on fresh/upgraded DBs.
+DO $$
+DECLARE
+  r RECORD;
+  spec TEXT[];
+  tbl TEXT;
+  col TEXT;
+  act TEXT;
+  specs TEXT[][] := ARRAY[
+    ARRAY['wallets',                     'user_id',            'CASCADE'],
+    ARRAY['coin_transactions',           'user_id',            'CASCADE'],
+    ARRAY['user_vip_subscriptions',      'user_id',            'CASCADE'],
+    ARRAY['guilds',                      'leader_id',          'CASCADE'],
+    ARRAY['guild_members',               'user_id',            'CASCADE'],
+    ARRAY['tournament_registrations',    'user_id',            'CASCADE'],
+    ARRAY['daily_challenge_quotas',      'user_id',            'CASCADE'],
+    ARRAY['territory_challenges',        'challenger_user_id', 'CASCADE'],
+    ARRAY['user_item_inventory',         'user_id',            'CASCADE'],
+    ARRAY['webmaster_cashout_requests',  'user_id',            'CASCADE'],
+    ARRAY['match_spectators',            'user_id',            'CASCADE'],
+    ARRAY['tournament_region_ownership', 'owner_user_id',      'SET NULL'],
+    ARRAY['territory_challenges',        'defender_user_id',   'SET NULL'],
+    ARRAY['live_matches',                'red_player_id',      'SET NULL'],
+    ARRAY['live_matches',                'blue_player_id',     'SET NULL'],
+    ARRAY['live_matches',                'winner_user_id',     'SET NULL'],
+    ARRAY['chat_messages',               'user_id',            'SET NULL'],
+    ARRAY['match_spectator_gifts',       'sender_user_id',     'SET NULL'],
+    ARRAY['match_spectator_gifts',       'target_player_id',   'SET NULL']
+  ];
+BEGIN
+  IF to_regclass('public.users') IS NULL THEN
+    RETURN;
+  END IF;
+
+  IF (SELECT data_type FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'id') = 'uuid' THEN
+    RETURN;
+  END IF;
+
+  RAISE NOTICE 'Upgrading legacy TEXT user ids to UUID (auth.users)...';
+
+  -- Objects that depend on the user id columns must be dropped before ALTER TYPE
+  DROP VIEW IF EXISTS public.public_profiles;
+
+  FOR r IN SELECT schemaname, tablename, policyname FROM pg_policies WHERE schemaname = 'public' LOOP
+    EXECUTE format('DROP POLICY IF EXISTS %I ON %I.%I', r.policyname, r.schemaname, r.tablename);
+  END LOOP;
+
+  FOR r IN
+    SELECT conrelid::regclass AS rel, conname
+    FROM pg_constraint
+    WHERE contype = 'f'
+      AND (confrelid = 'public.users'::regclass OR conrelid = 'public.users'::regclass)
+  LOOP
+    EXECUTE format('ALTER TABLE %s DROP CONSTRAINT IF EXISTS %I', r.rel, r.conname);
+  END LOOP;
+
+  -- Remove / null references to users that do not exist in auth.users
+  FOREACH spec SLICE 1 IN ARRAY specs LOOP
+    tbl := spec[1]; col := spec[2]; act := spec[3];
+    CONTINUE WHEN NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = tbl AND column_name = col
+    );
+    IF act = 'CASCADE' THEN
+      EXECUTE format(
+        'DELETE FROM public.%I WHERE %I::text NOT IN (SELECT id::text FROM auth.users)', tbl, col);
+    ELSE
+      EXECUTE format(
+        'UPDATE public.%I SET %I = NULL WHERE %I IS NOT NULL AND %I::text NOT IN (SELECT id::text FROM auth.users)',
+        tbl, col, col, col);
+    END IF;
+  END LOOP;
+
+  DELETE FROM public.users WHERE id::text NOT IN (SELECT id::text FROM auth.users);
+
+  -- Convert column types
+  ALTER TABLE public.users ALTER COLUMN id DROP DEFAULT;
+  ALTER TABLE public.users ALTER COLUMN id TYPE UUID USING id::uuid;
+
+  FOREACH spec SLICE 1 IN ARRAY specs LOOP
+    tbl := spec[1]; col := spec[2];
+    CONTINUE WHEN NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = tbl AND column_name = col
+    );
+    EXECUTE format('ALTER TABLE public.%I ALTER COLUMN %I DROP DEFAULT', tbl, col);
+    EXECUTE format('ALTER TABLE public.%I ALTER COLUMN %I TYPE UUID USING %I::uuid', tbl, col, col);
+  END LOOP;
+
+  -- Re-create foreign keys
+  ALTER TABLE public.users
+    ADD CONSTRAINT users_id_fkey FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE;
+
+  FOREACH spec SLICE 1 IN ARRAY specs LOOP
+    tbl := spec[1]; col := spec[2]; act := spec[3];
+    CONTINUE WHEN NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = tbl AND column_name = col
+    );
+    EXECUTE format(
+      'ALTER TABLE public.%I ADD CONSTRAINT %I FOREIGN KEY (%I) REFERENCES public.users(id) ON DELETE %s',
+      tbl, tbl || '_' || col || '_fkey', col, act);
+  END LOOP;
+END $$;
+
 CREATE TABLE IF NOT EXISTS public.users (
-  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   username TEXT UNIQUE NOT NULL,
   email TEXT UNIQUE,
   avatar TEXT NOT NULL DEFAULT '♟️',
@@ -144,9 +256,29 @@ CREATE TABLE IF NOT EXISTS public.users (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Public profile directory: only the non-sensitive columns (no email / vip_tier).
+-- Kept in sync from public.users by trg_sync_profile_directory (section 8).
+-- This lets other players see names/avatars while public.users stays
+-- strictly "own row only" under RLS.
+CREATE TABLE IF NOT EXISTS public.profile_directory (
+  id UUID PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
+  username TEXT NOT NULL,
+  avatar TEXT NOT NULL DEFAULT '♟️',
+  wins INT NOT NULL DEFAULT 0
+);
+
+-- Public safe profile view for guild/lobby lookups.
+-- security_invoker = on: the view runs with the querying user's privileges,
+-- so RLS on the underlying table is enforced (no SECURITY DEFINER bypass).
+DROP VIEW IF EXISTS public.public_profiles;
+CREATE VIEW public.public_profiles
+WITH (security_invoker = on) AS
+  SELECT id, username, avatar, wins
+  FROM public.profile_directory;
+
 -- Game Coin System: $1 = 1 coin, min purchase 20 coins
 CREATE TABLE IF NOT EXISTS public.wallets (
-  user_id TEXT PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
+  user_id UUID PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
   game_coins NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (game_coins >= 0),
   real_currency_equivalent NUMERIC(12, 2) GENERATED ALWAYS AS (game_coins * 1.00) STORED,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -154,7 +286,7 @@ CREATE TABLE IF NOT EXISTS public.wallets (
 
 CREATE TABLE IF NOT EXISTS public.coin_transactions (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   amount NUMERIC(12, 2) NOT NULL,
   transaction_type TEXT NOT NULL, -- 'purchase', 'tournament_entry', 'guild_entry', 'gift_buy', 'cashout', 'prize_payout', 'vip_upgrade', 'banner_renewal', 'reset'
   description TEXT,
@@ -167,7 +299,7 @@ CREATE INDEX IF NOT EXISTS idx_coin_transactions_user_id ON public.coin_transact
 -- VIP Subscriptions: Free, VIP 1 ($5/mo), VIP 2 ($30/mo), VIP 3 ($300/mo guild immortality)
 CREATE TABLE IF NOT EXISTS public.user_vip_subscriptions (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   tier public.vip_tier NOT NULL DEFAULT 'free',
   monthly_cost NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
   starts_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -187,7 +319,7 @@ CREATE TABLE IF NOT EXISTS public.guilds (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   name TEXT UNIQUE NOT NULL,
   tag TEXT UNIQUE NOT NULL,
-  leader_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  leader_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   vip_tier public.vip_tier NOT NULL DEFAULT 'vip_2', -- Guild creation requires VIP 2 ($30/mo)
   is_vip3_immortal BOOLEAN NOT NULL DEFAULT FALSE,   -- $300/mo guild immortality status
   vip3_expires_at TIMESTAMPTZ,
@@ -205,7 +337,7 @@ CREATE TABLE IF NOT EXISTS public.guilds (
 CREATE TABLE IF NOT EXISTS public.guild_members (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   guild_id TEXT NOT NULL REFERENCES public.guilds(id) ON DELETE CASCADE,
-  user_id TEXT UNIQUE NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  user_id UUID UNIQUE NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   rank public.guild_rank NOT NULL DEFAULT 'pikeman',
   rank_level INT NOT NULL DEFAULT 1 CHECK (rank_level BETWEEN 1 AND 12),
   is_elite BOOLEAN GENERATED ALWAYS AS (rank_level >= 4) STORED, -- Rank 4 (squad_leader) and above
@@ -263,7 +395,7 @@ CREATE TABLE IF NOT EXISTS public.tournament_region_ownership (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   tournament_id TEXT NOT NULL REFERENCES public.tournaments(id) ON DELETE CASCADE,
   region_id TEXT NOT NULL REFERENCES public.map_regions(id) ON DELETE CASCADE,
-  owner_user_id TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  owner_user_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
   owner_guild_id TEXT REFERENCES public.guilds(id) ON DELETE SET NULL,
   owner_name TEXT NOT NULL DEFAULT 'Unclaimed Territory',
   owner_type TEXT NOT NULL DEFAULT 'neutral' CHECK (owner_type IN ('neutral', 'solo', 'guild')),
@@ -280,7 +412,7 @@ CREATE INDEX IF NOT EXISTS idx_region_ownership_tournament ON public.tournament_
 CREATE TABLE IF NOT EXISTS public.tournament_registrations (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   tournament_id TEXT NOT NULL REFERENCES public.tournaments(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   guild_id TEXT REFERENCES public.guilds(id) ON DELETE SET NULL,
   reg_type TEXT NOT NULL DEFAULT 'solo' CHECK (reg_type IN ('solo', 'guild')),
   is_guild_spot BOOLEAN NOT NULL DEFAULT FALSE,
@@ -303,7 +435,7 @@ CREATE TABLE IF NOT EXISTS public.tournament_registrations (
 -- Solo: 7/day | Guild member: 3/day | Guild leader: 5/day
 CREATE TABLE IF NOT EXISTS public.daily_challenge_quotas (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   tournament_id TEXT NOT NULL REFERENCES public.tournaments(id) ON DELETE CASCADE,
   challenge_date DATE NOT NULL DEFAULT CURRENT_DATE,
   challenges_used INT NOT NULL DEFAULT 0,
@@ -316,9 +448,9 @@ CREATE TABLE IF NOT EXISTS public.territory_challenges (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   tournament_id TEXT NOT NULL REFERENCES public.tournaments(id) ON DELETE CASCADE,
   region_id TEXT NOT NULL REFERENCES public.map_regions(id) ON DELETE CASCADE,
-  challenger_user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  challenger_user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   challenger_guild_id TEXT REFERENCES public.guilds(id) ON DELETE SET NULL,
-  defender_user_id TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  defender_user_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
   defender_guild_id TEXT REFERENCES public.guilds(id) ON DELETE SET NULL,
   status public.challenge_status NOT NULL DEFAULT 'pending',
   is_queued_offline BOOLEAN NOT NULL DEFAULT FALSE,
@@ -335,8 +467,8 @@ CREATE TABLE IF NOT EXISTS public.live_matches (
   region_id TEXT REFERENCES public.map_regions(id) ON DELETE SET NULL,
   match_type public.match_type NOT NULL DEFAULT 'friendly',
   is_tournament_match BOOLEAN NOT NULL DEFAULT FALSE,
-  red_player_id TEXT REFERENCES public.users(id) ON DELETE SET NULL,
-  blue_player_id TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  red_player_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
+  blue_player_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
   attacker_name TEXT NOT NULL DEFAULT 'Player',
   defender_name TEXT NOT NULL DEFAULT 'Opponent',
   game_mode public.game_mode NOT NULL DEFAULT 'capture',
@@ -351,7 +483,7 @@ CREATE TABLE IF NOT EXISTS public.live_matches (
   current_state_fen TEXT,
   match_status public.match_status NOT NULL DEFAULT 'in_progress',
   winner_color public.piece_color,
-  winner_user_id TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  winner_user_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
   game_result public.game_result,
   is_paused BOOLEAN NOT NULL DEFAULT FALSE,
   paused_until TIMESTAMPTZ,
@@ -397,7 +529,7 @@ CREATE TABLE IF NOT EXISTS public.match_moves (
 
 CREATE TABLE IF NOT EXISTS public.user_item_inventory (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   item_type public.gift_ability_type NOT NULL,
   name TEXT NOT NULL DEFAULT '',
   remaining_uses INT NOT NULL DEFAULT 20 CHECK (remaining_uses >= 0),
@@ -414,7 +546,7 @@ CREATE INDEX IF NOT EXISTS idx_user_inventory_user ON public.user_item_inventory
 
 CREATE TABLE IF NOT EXISTS public.webmaster_cashout_requests (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   inventory_item_id TEXT REFERENCES public.user_item_inventory(id) ON DELETE SET NULL,
   item_type public.gift_ability_type NOT NULL,
   remaining_uses INT NOT NULL,
@@ -444,7 +576,7 @@ CREATE TABLE IF NOT EXISTS public.chat_messages (
   lobby_id TEXT REFERENCES public.chat_lobbies(id) ON DELETE CASCADE,
   channel TEXT NOT NULL DEFAULT 'global' CHECK (channel IN ('global', 'guild')),
   guild_id TEXT REFERENCES public.guilds(id) ON DELETE CASCADE,
-  user_id TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  user_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
   sender_name TEXT NOT NULL,
   sender_avatar TEXT NOT NULL DEFAULT '♟️',
   rank_badge TEXT,
@@ -460,7 +592,7 @@ CREATE INDEX IF NOT EXISTS idx_chat_messages_channel ON public.chat_messages(cha
 CREATE TABLE IF NOT EXISTS public.match_spectators (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   match_id TEXT NOT NULL REFERENCES public.live_matches(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   connected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE(match_id, user_id)
 );
@@ -468,8 +600,8 @@ CREATE TABLE IF NOT EXISTS public.match_spectators (
 CREATE TABLE IF NOT EXISTS public.match_spectator_gifts (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   match_id TEXT REFERENCES public.live_matches(id) ON DELETE CASCADE,
-  sender_user_id TEXT REFERENCES public.users(id) ON DELETE SET NULL,
-  target_player_id TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  sender_user_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
+  target_player_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
   target_player_name TEXT NOT NULL,
   gift_name TEXT NOT NULL,
   coin_cost NUMERIC(8, 2) NOT NULL,
@@ -478,8 +610,137 @@ CREATE TABLE IF NOT EXISTS public.match_spectator_gifts (
 );
 
 -- ----------------------------------------------------------------------------
--- 8. TRIGGERS & BUSINESS RULE FUNCTIONS
+-- 8. TRIGGERS & BUSINESS RULE FUNCTIONS (INCLUDING GOOGLE OAUTH AUTO-PROFILE)
 -- ----------------------------------------------------------------------------
+
+-- Mirror the public columns of public.users into public.profile_directory
+CREATE OR REPLACE FUNCTION public.sync_profile_directory()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  INSERT INTO public.profile_directory (id, username, avatar, wins)
+  VALUES (NEW.id, NEW.username, NEW.avatar, NEW.wins)
+  ON CONFLICT (id) DO UPDATE SET
+    username = EXCLUDED.username,
+    avatar   = EXCLUDED.avatar,
+    wins     = EXCLUDED.wins;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_sync_profile_directory ON public.users;
+CREATE TRIGGER trg_sync_profile_directory
+AFTER INSERT OR UPDATE OF username, avatar, wins ON public.users
+FOR EACH ROW EXECUTE FUNCTION public.sync_profile_directory();
+
+-- Backfill the directory for existing profiles
+INSERT INTO public.profile_directory (id, username, avatar, wins)
+SELECT id, username, avatar, wins FROM public.users
+ON CONFLICT (id) DO UPDATE SET
+  username = EXCLUDED.username,
+  avatar   = EXCLUDED.avatar,
+  wins     = EXCLUDED.wins;
+
+-- Shared helper: create a profile in public.users (+ wallet & free VIP row)
+-- for a given auth.users id. Idempotent (safe to call repeatedly).
+CREATE OR REPLACE FUNCTION public.ensure_profile(p_id UUID, p_email TEXT, p_meta JSONB)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  meta JSONB := COALESCE(p_meta, '{}'::jsonb);
+  raw_name TEXT;
+  base_username TEXT;
+  final_username TEXT;
+  avatar_val TEXT;
+  email_val TEXT := p_email;
+BEGIN
+  raw_name := COALESCE(
+    NULLIF(TRIM(meta->>'full_name'), ''),
+    NULLIF(TRIM(meta->>'name'), ''),
+    NULLIF(TRIM(meta->>'preferred_username'), ''),
+    NULLIF(SPLIT_PART(COALESCE(p_email, ''), '@', 1), ''),
+    'Player'
+  );
+  base_username := LEFT(REGEXP_REPLACE(raw_name, '\s+', ' ', 'g'), 32);
+  final_username := base_username;
+
+  IF EXISTS (SELECT 1 FROM public.users WHERE username = final_username AND id <> p_id) THEN
+    final_username := LEFT(base_username, 25) || '_' || SUBSTR(REPLACE(p_id::text, '-', ''), 1, 6);
+  END IF;
+
+  -- email is UNIQUE; don't let a stale row with the same email block the insert
+  IF email_val IS NOT NULL AND EXISTS (SELECT 1 FROM public.users WHERE email = email_val AND id <> p_id) THEN
+    email_val := NULL;
+  END IF;
+
+  avatar_val := COALESCE(
+    NULLIF(TRIM(meta->>'avatar_url'), ''),
+    NULLIF(TRIM(meta->>'picture'), ''),
+    '♟️'
+  );
+
+  BEGIN
+    INSERT INTO public.users (id, username, email, avatar)
+    VALUES (p_id, final_username, email_val, avatar_val)
+    ON CONFLICT (id) DO NOTHING;
+  EXCEPTION WHEN unique_violation THEN
+    final_username := LEFT(base_username, 20) || '_' || REPLACE(p_id::text, '-', '');
+    INSERT INTO public.users (id, username, email, avatar)
+    VALUES (p_id, LEFT(final_username, 60), NULL, avatar_val)
+    ON CONFLICT (id) DO NOTHING;
+  END;
+
+  INSERT INTO public.wallets (user_id, game_coins)
+  VALUES (p_id, 0.00)
+  ON CONFLICT (user_id) DO NOTHING;
+
+  IF NOT EXISTS (SELECT 1 FROM public.user_vip_subscriptions WHERE user_id = p_id) THEN
+    INSERT INTO public.user_vip_subscriptions (user_id, tier, monthly_cost, is_active)
+    VALUES (p_id, 'free', 0.00, TRUE);
+  END IF;
+END;
+$$;
+
+-- Trigger: auto-create a profile whenever a new user signs in via Google OAuth
+-- for the first time (a row is inserted into auth.users).
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  PERFORM public.ensure_profile(NEW.id, NEW.email, NEW.raw_user_meta_data);
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+AFTER INSERT ON auth.users
+FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- Backfill: create profiles for Google accounts that signed in before this
+-- trigger existed (or whose profile was removed by the legacy upgrade).
+DO $$
+DECLARE
+  au RECORD;
+BEGIN
+  FOR au IN
+    SELECT a.id, a.email, a.raw_user_meta_data
+    FROM auth.users a
+    LEFT JOIN public.users u ON u.id = a.id
+    WHERE u.id IS NULL
+  LOOP
+    PERFORM public.ensure_profile(au.id, au.email, au.raw_user_meta_data);
+  END LOOP;
+END $$;
 
 CREATE OR REPLACE FUNCTION public.set_updated_at()
 RETURNS TRIGGER AS $$
@@ -633,35 +894,49 @@ VALUES ('lobby_global', 'global', 'Global War Council & Match Finder')
 ON CONFLICT (id) DO NOTHING;
 
 -- ----------------------------------------------------------------------------
--- 10. GRANTS & ROW LEVEL SECURITY (RLS) FOR `anon` ROLE (NO AUTH YET)
+-- 10. GRANTS & auth.uid() ROW LEVEL SECURITY (RLS) POLICIES
 -- ----------------------------------------------------------------------------
--- NOTE: Because user authentication is not implemented yet, the client connects
--- using the `anon` role via VITE_SUPABASE_PUBLISHABLE_KEY. Once Supabase Auth
--- is added, tighten these policies to check `auth.uid()`.
 
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+-- Revoke broad anon write privileges; anon may only read public map/tournament catalogs
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon;
+GRANT SELECT ON public.map_regions, public.tournaments TO anon;
+
+-- Authenticated users get table privileges governed by RLS below
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
+GRANT SELECT ON public.public_profiles TO authenticated;
+-- profile_directory is read-only for clients (written only by the sync trigger)
+REVOKE INSERT, UPDATE, DELETE ON public.profile_directory FROM authenticated;
+REVOKE ALL ON public.public_profiles FROM anon;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
 
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
 
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated, service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO authenticated, service_role;
 
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, authenticated;
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  GRANT USAGE, SELECT ON SEQUENCES TO anon, authenticated;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
+  GRANT USAGE, SELECT ON SEQUENCES TO authenticated;
 
--- Enable RLS on all tables and attach explicit `anon` (and `authenticated`) policies
+-- Undo default privileges granted to anon by the earlier pre-auth script
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon;
+
+-- ensure_profile is internal (used by the auth trigger); clients must not call it
+REVOKE EXECUTE ON FUNCTION public.ensure_profile(UUID, TEXT, JSONB) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.sync_profile_directory() FROM PUBLIC, anon, authenticated;
+
+-- Enable RLS on all tables and remove any legacy anon_full_access_* policies
 DO $$
 DECLARE
   tbl TEXT;
   tables TEXT[] := ARRAY[
     'users',
+    'profile_directory',
     'wallets',
     'coin_transactions',
     'user_vip_subscriptions',
@@ -686,10 +961,277 @@ BEGIN
   FOREACH tbl IN ARRAY tables LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY;', tbl);
     EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I;', 'anon_full_access_' || tbl, tbl);
-    EXECUTE format(
-      'CREATE POLICY %I ON public.%I FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);',
-      'anon_full_access_' || tbl,
-      tbl
-    );
   END LOOP;
 END $$;
+
+-- 10a. Private User Profile, Wallet, Inventory & VIP Status (strict auth.uid())
+DROP POLICY IF EXISTS "users_select_own" ON public.users;
+CREATE POLICY "users_select_own" ON public.users
+  FOR SELECT TO authenticated
+  USING (auth.uid() = id);
+
+DROP POLICY IF EXISTS "users_insert_own" ON public.users;
+CREATE POLICY "users_insert_own" ON public.users
+  FOR INSERT TO authenticated
+  WITH CHECK (auth.uid() = id);
+
+DROP POLICY IF EXISTS "users_update_own" ON public.users;
+CREATE POLICY "users_update_own" ON public.users
+  FOR UPDATE TO authenticated
+  USING (auth.uid() = id)
+  WITH CHECK (auth.uid() = id);
+
+DROP POLICY IF EXISTS "wallets_own_all" ON public.wallets;
+CREATE POLICY "wallets_own_all" ON public.wallets
+  FOR ALL TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "coin_transactions_select_own" ON public.coin_transactions;
+CREATE POLICY "coin_transactions_select_own" ON public.coin_transactions
+  FOR SELECT TO authenticated
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "coin_transactions_insert_own" ON public.coin_transactions;
+CREATE POLICY "coin_transactions_insert_own" ON public.coin_transactions
+  FOR INSERT TO authenticated
+  WITH CHECK (auth.uid() = user_id);
+
+-- VIP Status: players can only read/create/update their own VIP subscriptions
+DROP POLICY IF EXISTS "vip_subscriptions_select_own" ON public.user_vip_subscriptions;
+CREATE POLICY "vip_subscriptions_select_own" ON public.user_vip_subscriptions
+  FOR SELECT TO authenticated
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "vip_subscriptions_insert_own" ON public.user_vip_subscriptions;
+CREATE POLICY "vip_subscriptions_insert_own" ON public.user_vip_subscriptions
+  FOR INSERT TO authenticated
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "vip_subscriptions_update_own" ON public.user_vip_subscriptions;
+CREATE POLICY "vip_subscriptions_update_own" ON public.user_vip_subscriptions
+  FOR UPDATE TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+-- Inventory: players can only access & modify their own items
+DROP POLICY IF EXISTS "inventory_select_own" ON public.user_item_inventory;
+CREATE POLICY "inventory_select_own" ON public.user_item_inventory
+  FOR SELECT TO authenticated
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "inventory_insert_own" ON public.user_item_inventory;
+CREATE POLICY "inventory_insert_own" ON public.user_item_inventory
+  FOR INSERT TO authenticated
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "inventory_update_own" ON public.user_item_inventory;
+CREATE POLICY "inventory_update_own" ON public.user_item_inventory
+  FOR UPDATE TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "inventory_delete_own" ON public.user_item_inventory;
+CREATE POLICY "inventory_delete_own" ON public.user_item_inventory
+  FOR DELETE TO authenticated
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "cashout_requests_own" ON public.webmaster_cashout_requests;
+CREATE POLICY "cashout_requests_own" ON public.webmaster_cashout_requests
+  FOR ALL TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "daily_challenge_quotas_own" ON public.daily_challenge_quotas;
+CREATE POLICY "daily_challenge_quotas_own" ON public.daily_challenge_quotas
+  FOR ALL TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+-- Public profile directory (backs the security_invoker public_profiles view):
+-- any signed-in player may read names/avatars/wins; no client writes.
+DROP POLICY IF EXISTS "profile_directory_select_authenticated" ON public.profile_directory;
+CREATE POLICY "profile_directory_select_authenticated" ON public.profile_directory
+  FOR SELECT TO authenticated
+  USING (true);
+
+-- 10b. Guilds & Guild Members
+DROP POLICY IF EXISTS "guilds_select_authenticated" ON public.guilds;
+CREATE POLICY "guilds_select_authenticated" ON public.guilds
+  FOR SELECT TO authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "guilds_insert_leader" ON public.guilds;
+CREATE POLICY "guilds_insert_leader" ON public.guilds
+  FOR INSERT TO authenticated
+  WITH CHECK (auth.uid() = leader_id);
+
+DROP POLICY IF EXISTS "guilds_update_leader" ON public.guilds;
+CREATE POLICY "guilds_update_leader" ON public.guilds
+  FOR UPDATE TO authenticated
+  USING (auth.uid() = leader_id)
+  WITH CHECK (auth.uid() = leader_id);
+
+DROP POLICY IF EXISTS "guilds_delete_leader" ON public.guilds;
+CREATE POLICY "guilds_delete_leader" ON public.guilds
+  FOR DELETE TO authenticated
+  USING (auth.uid() = leader_id);
+
+DROP POLICY IF EXISTS "guild_members_select_authenticated" ON public.guild_members;
+CREATE POLICY "guild_members_select_authenticated" ON public.guild_members
+  FOR SELECT TO authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "guild_members_insert_self" ON public.guild_members;
+CREATE POLICY "guild_members_insert_self" ON public.guild_members
+  FOR INSERT TO authenticated
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "guild_members_update_self_or_leader" ON public.guild_members;
+CREATE POLICY "guild_members_update_self_or_leader" ON public.guild_members
+  FOR UPDATE TO authenticated
+  USING (
+    auth.uid() = user_id
+    OR EXISTS (SELECT 1 FROM public.guilds g WHERE g.id = guild_id AND g.leader_id = auth.uid())
+  )
+  WITH CHECK (
+    auth.uid() = user_id
+    OR EXISTS (SELECT 1 FROM public.guilds g WHERE g.id = guild_id AND g.leader_id = auth.uid())
+  );
+
+DROP POLICY IF EXISTS "guild_members_delete_self_or_leader" ON public.guild_members;
+CREATE POLICY "guild_members_delete_self_or_leader" ON public.guild_members
+  FOR DELETE TO authenticated
+  USING (
+    auth.uid() = user_id
+    OR EXISTS (SELECT 1 FROM public.guilds g WHERE g.id = guild_id AND g.leader_id = auth.uid())
+  );
+
+-- 10c. Public Map Regions, Tournaments & Territory Ownership
+DROP POLICY IF EXISTS "map_regions_public_read" ON public.map_regions;
+CREATE POLICY "map_regions_public_read" ON public.map_regions
+  FOR SELECT TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "tournaments_public_read" ON public.tournaments;
+CREATE POLICY "tournaments_public_read" ON public.tournaments
+  FOR SELECT TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "region_ownership_select_authenticated" ON public.tournament_region_ownership;
+CREATE POLICY "region_ownership_select_authenticated" ON public.tournament_region_ownership
+  FOR SELECT TO authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "region_ownership_modify_authenticated" ON public.tournament_region_ownership;
+CREATE POLICY "region_ownership_modify_authenticated" ON public.tournament_region_ownership
+  FOR ALL TO authenticated
+  USING (auth.uid() IS NOT NULL)
+  WITH CHECK (auth.uid() IS NOT NULL);
+
+DROP POLICY IF EXISTS "tournament_registrations_select_authenticated" ON public.tournament_registrations;
+CREATE POLICY "tournament_registrations_select_authenticated" ON public.tournament_registrations
+  FOR SELECT TO authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "tournament_registrations_own_write" ON public.tournament_registrations;
+CREATE POLICY "tournament_registrations_own_write" ON public.tournament_registrations
+  FOR INSERT TO authenticated
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "tournament_registrations_own_update" ON public.tournament_registrations;
+CREATE POLICY "tournament_registrations_own_update" ON public.tournament_registrations
+  FOR UPDATE TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+-- 10d. Challenges, Live Matches & Move Logs
+DROP POLICY IF EXISTS "territory_challenges_select_authenticated" ON public.territory_challenges;
+CREATE POLICY "territory_challenges_select_authenticated" ON public.territory_challenges
+  FOR SELECT TO authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "territory_challenges_insert_challenger" ON public.territory_challenges;
+CREATE POLICY "territory_challenges_insert_challenger" ON public.territory_challenges
+  FOR INSERT TO authenticated
+  WITH CHECK (auth.uid() = challenger_user_id);
+
+DROP POLICY IF EXISTS "territory_challenges_update_participants" ON public.territory_challenges;
+CREATE POLICY "territory_challenges_update_participants" ON public.territory_challenges
+  FOR UPDATE TO authenticated
+  USING (auth.uid() = challenger_user_id OR auth.uid() = defender_user_id)
+  WITH CHECK (auth.uid() = challenger_user_id OR auth.uid() = defender_user_id);
+
+DROP POLICY IF EXISTS "live_matches_select_authenticated" ON public.live_matches;
+CREATE POLICY "live_matches_select_authenticated" ON public.live_matches
+  FOR SELECT TO authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "live_matches_modify_players" ON public.live_matches;
+CREATE POLICY "live_matches_modify_players" ON public.live_matches
+  FOR ALL TO authenticated
+  USING (auth.uid() = red_player_id OR auth.uid() = blue_player_id)
+  WITH CHECK (auth.uid() = red_player_id OR auth.uid() = blue_player_id);
+
+DROP POLICY IF EXISTS "match_moves_select_authenticated" ON public.match_moves;
+CREATE POLICY "match_moves_select_authenticated" ON public.match_moves
+  FOR SELECT TO authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "match_moves_insert_players" ON public.match_moves;
+CREATE POLICY "match_moves_insert_players" ON public.match_moves
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.live_matches m
+      WHERE m.id = match_id
+        AND (m.red_player_id = auth.uid() OR m.blue_player_id = auth.uid())
+    )
+  );
+
+-- 10e. Chat Lobbies, Messages & Spectator Gifts
+DROP POLICY IF EXISTS "chat_lobbies_select_authenticated" ON public.chat_lobbies;
+CREATE POLICY "chat_lobbies_select_authenticated" ON public.chat_lobbies
+  FOR SELECT TO authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "chat_messages_select_channel" ON public.chat_messages;
+CREATE POLICY "chat_messages_select_channel" ON public.chat_messages
+  FOR SELECT TO authenticated
+  USING (
+    channel = 'global'
+    OR EXISTS (
+      SELECT 1 FROM public.guild_members gm
+      WHERE gm.guild_id = chat_messages.guild_id
+        AND gm.user_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "chat_messages_insert_own" ON public.chat_messages;
+CREATE POLICY "chat_messages_insert_own" ON public.chat_messages
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    (is_system = FALSE AND auth.uid() = user_id)
+    OR (is_system = TRUE AND user_id IS NULL AND auth.uid() IS NOT NULL)
+  );
+
+DROP POLICY IF EXISTS "match_spectators_select_authenticated" ON public.match_spectators;
+CREATE POLICY "match_spectators_select_authenticated" ON public.match_spectators
+  FOR SELECT TO authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "match_spectators_own_manage" ON public.match_spectators;
+CREATE POLICY "match_spectators_own_manage" ON public.match_spectators
+  FOR ALL TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "spectator_gifts_select_authenticated" ON public.match_spectator_gifts;
+CREATE POLICY "spectator_gifts_select_authenticated" ON public.match_spectator_gifts
+  FOR SELECT TO authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "spectator_gifts_insert_sender" ON public.match_spectator_gifts;
+CREATE POLICY "spectator_gifts_insert_sender" ON public.match_spectator_gifts
+  FOR INSERT TO authenticated
+  WITH CHECK (auth.uid() = sender_user_id);
