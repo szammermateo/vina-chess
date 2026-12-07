@@ -89,6 +89,21 @@ function redirectToLoginPage(): void {
   window.location.replace(loginUrl.toString());
 }
 
+const DEFAULT_PLAYER_ICON = '♟️';
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isImageUrl(value: string | undefined | null): value is string {
+  return Boolean(value && /^(https?:\/\/|data:image\/)/i.test(value.trim()));
+}
+
 function initApp() {
   const root = document.getElementById('app')!;
   let currentTab: AppTab = 'arena';
@@ -99,10 +114,15 @@ function initApp() {
   function renderNavbar() {
     const user = metagame.getUser();
     const guild = metagame.getGuild();
-    const tournament = metagame.getTournament();
 
     const navEl = document.getElementById('main-nav-bar');
     if (!navEl) return;
+
+    const rawAvatar = user.avatar?.trim() ?? '';
+    const hasAvatarUrl = isImageUrl(rawAvatar);
+    const fallbackIcon = !hasAvatarUrl && rawAvatar ? escapeHtml(rawAvatar) : DEFAULT_PLAYER_ICON;
+    const safeUsername = escapeHtml(user.username || 'Player');
+    const guildTagLabel = escapeHtml(guild ? `[${guild.tag}]` : '[Solo]');
 
     navEl.innerHTML = `
       <div class="nav-left-cluster">
@@ -152,12 +172,16 @@ function initApp() {
           title="${music.isAvailable() ? (music.isMuted() ? 'Play theme music' : 'Mute theme music') : 'Theme music file not found (public/audio/theme.m4a or theme.mp3)'}">
           ${music.isMuted() || !music.isAvailable() ? '🔇' : '🎵'}
         </button>
-        <div class="user-chip">
-          <span class="u-avatar">${user.avatar}</span>
+        <div class="user-chip" title="${safeUsername} ${guildTagLabel}">
+          <span class="u-avatar">${
+            hasAvatarUrl
+              ? `<img class="u-avatar-img" src="${escapeHtml(rawAvatar)}" alt="${safeUsername}'s avatar" width="24" height="24" referrerpolicy="no-referrer" /><span class="u-avatar-fallback" aria-hidden="true" hidden>${DEFAULT_PLAYER_ICON}</span>`
+              : `<span class="u-avatar-fallback" aria-hidden="true">${fallbackIcon}</span>`
+          }</span>
           <div class="u-meta">
             <div class="u-name">
-              ${user.username} 
-              <small class="text-gold">${guild ? `[${guild.tag}]` : '[Solo]'}</small>
+              <span class="u-name-text">${safeUsername}</span>
+              <small class="u-guild-tag text-gold">${guildTagLabel}</small>
             </div>
             <div class="u-rank">${user.isGuildLeader ? 'King (Guild Leader)' : guild ? 'Squad Member' : 'Unaffiliated'}</div>
           </div>
@@ -174,6 +198,13 @@ function initApp() {
         </button>
       </div>
     `;
+
+    const avatarImg = navEl.querySelector<HTMLImageElement>('.u-avatar-img');
+    avatarImg?.addEventListener('error', () => {
+      avatarImg.remove();
+      const fallbackEl = navEl.querySelector<HTMLElement>('.u-avatar-fallback');
+      if (fallbackEl) fallbackEl.hidden = false;
+    });
 
     navEl.querySelector('#btn-toggle-codex')?.addEventListener('click', () => {
       toggleSidebar();
