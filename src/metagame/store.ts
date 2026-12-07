@@ -146,8 +146,12 @@ export class MetagameStore {
     return map[level] ?? 'pikeman';
   }
 
+  private isAuthenticatedUserId(id: string): boolean {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+  }
+
   private runSupabaseSync(task: () => Promise<void>) {
-    if (!supabase) return;
+    if (!supabase || !this.isAuthenticatedUserId(this.user.id)) return;
     void task().catch((err) => {
       console.warn('[Supabase sync skipped]', err?.message ?? err);
     });
@@ -156,8 +160,21 @@ export class MetagameStore {
   public async hydrateFromSupabase(): Promise<void> {
     if (!supabase) return;
     try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const authUser = sessionData?.session?.user ?? null;
+
+      if (!authUser) {
+        const regionsRes = await api.getRegions();
+        if (regionsRes.success && regionsRes.data && regionsRes.data.length > 0) {
+          this.regions = regionsRes.data;
+          this.notify();
+        }
+        return;
+      }
+
+      this.user.id = authUser.id;
       const [userRes, guildsRes, regionsRes, chatRes] = await Promise.all([
-        api.getUser(this.user.id),
+        api.getUser(authUser.id),
         api.listGuilds(),
         api.getRegions(),
         supabase.from('chat_messages').select('*').order('created_at', { ascending: true }).limit(50),
@@ -168,8 +185,6 @@ export class MetagameStore {
           ...this.user,
           ...userRes.data,
         };
-      } else {
-        await api.createUser(this.user);
       }
 
       if (guildsRes.success && guildsRes.data) {
