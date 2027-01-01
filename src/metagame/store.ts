@@ -380,7 +380,7 @@ export class MetagameStore {
     if (!tag || tag.trim().length < 2 || tag.trim().length > 5) throw new Error('Guild tag must be 2-5 characters.');
 
     if (this.user.vipTier === 'free' || this.user.vipTier === 'vip_1') {
-      throw new Error('Guild creation requires VIP 2 ($30/mo) or VIP 3 ($300/mo) subscription.');
+      throw new Error('Guild creation requires the Guild Packet (30 Coins, one-time) or the 1-Year Immortal Packet (300 Coins).');
     }
 
     const newGuild: GuildData = {
@@ -555,7 +555,7 @@ export class MetagameStore {
   public activateGuildBanner() {
     if (!this.guild) throw new Error('You are not in a guild.');
     if (this.user.vipTier === 'free' || this.user.vipTier === 'vip_1') {
-      throw new Error('Custom guild banners require VIP 2 ($30/mo) or above.');
+      throw new Error('Custom guild banners require the Guild Packet (30 Coins) or the 1-Year Immortal Packet.');
     }
     if (this.user.gameCoins < 50) {
       throw new Error('Guild banners cost $50/month (50 coins). Insufficient balance.');
@@ -606,31 +606,40 @@ export class MetagameStore {
 
   public upgradeVIPTier(tier: VIPTier) {
     const plan = VIP_PLANS[tier];
-    if (this.user.gameCoins < plan.priceMonthly) {
-      throw new Error(`Insufficient coins! ${plan.name} requires ${plan.priceMonthly} Game Coins.`);
+    if (this.user.gameCoins < plan.price) {
+      throw new Error(`Insufficient coins! ${plan.name} requires ${plan.price} Game Coins.`);
     }
-    this.user.gameCoins -= plan.priceMonthly;
+    this.user.gameCoins -= plan.price;
     this.user.vipTier = tier;
     if (tier === 'vip_3' && this.guild) {
       this.guild.vipTier = 'vip_3';
       this.guild.isImmortalVIP3 = true;
-      this.addChatMessage('global', 'System', '🌐', `✨ Guild "${this.guild.name}" has acquired VIP 3 IMMORTAL STATUS!`, true);
+      this.addChatMessage('global', 'System', '🌐', `✨ Guild "${this.guild.name}" has acquired the 1-Year Immortal Packet!`, true);
     }
     this.syncUserAndWalletToSupabase();
     const guildId = this.guild?.id;
+    // Guild Packet is a permanent one-time unlock; the Immortal Packet lasts one year.
+    let expiresAt: string | null = null;
+    if (plan.billing === 'yearly_coins') {
+      const expiry = new Date();
+      expiry.setFullYear(expiry.getFullYear() + 1);
+      expiresAt = expiry.toISOString();
+    }
     this.runSupabaseSync(async () => {
       if (!supabase) return;
       await supabase.from('user_vip_subscriptions').insert({
         user_id: this.user.id,
         tier,
-        monthly_cost: plan.priceMonthly,
+        monthly_cost: plan.price,
+        expires_at: expiresAt,
+        auto_renew: plan.billing === 'monthly_usd',
         is_active: true,
       });
       await supabase.from('coin_transactions').insert({
         user_id: this.user.id,
-        amount: -plan.priceMonthly,
+        amount: -plan.price,
         transaction_type: 'vip_upgrade',
-        description: `Upgraded to ${plan.name}`,
+        description: `Purchased ${plan.name}`,
       });
       if (tier === 'vip_3' && guildId) {
         await supabase.from('guilds').update({ vip_tier: 'vip_3', is_vip3_immortal: true }).eq('id', guildId);
@@ -728,7 +737,7 @@ export class MetagameStore {
       throw new Error('You must be in a guild to register a guild roster.');
     }
     if (this.user.vipTier === 'free' || this.user.vipTier === 'vip_1') {
-      throw new Error('Guild tournament registration requires VIP 2 ($30/mo) or above.');
+      throw new Error('Guild tournament registration requires the Guild Packet (30 Coins) or the 1-Year Immortal Packet.');
     }
     if (!this.user.isGuildLeader) {
       throw new Error('Only the Guild Leader can register the guild roster.');
@@ -967,7 +976,7 @@ export class MetagameStore {
     const info = shopPrices[type];
     if (!info) return;
     if (this.user.gameCoins < info.price) {
-      throw new Error(`Insufficient coins! Item costs $${info.price} (${info.price} Game Coins). Deposit coins first.`);
+      throw new Error(`Insufficient coins! Item costs ${info.price} Game Coins. Deposit coins first.`);
     }
 
     const existing = this.user.inventory.find((i) => i.type === type);

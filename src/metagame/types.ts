@@ -4,10 +4,16 @@
 
 export type VIPTier = 'free' | 'vip_1' | 'vip_2' | 'vip_3';
 
+export type VIPBilling = 'monthly_usd' | 'one_time_coins' | 'yearly_coins';
+
 export interface VIPPlanInfo {
   tier: VIPTier;
   name: string;
-  priceMonthly: number;
+  /** Price in the plan's currency: USD for monthly_usd, Game Coins otherwise. */
+  price: number;
+  billing: VIPBilling;
+  /** Human-readable price label, e.g. "$5/mo" or "30 Coins (one-time)". */
+  priceLabel: string;
   perks: string[];
   color: string;
 }
@@ -16,28 +22,36 @@ export const VIP_PLANS: Record<VIPTier, VIPPlanInfo> = {
   free: {
     tier: 'free',
     name: 'Free Adventurer',
-    priceMonthly: 0,
+    price: 0,
+    billing: 'monthly_usd',
+    priceLabel: '$0/mo',
     perks: ['Play core casual Vina Chess', 'View global rankings', 'Spectate matches', 'Tournaments locked'],
     color: '#8c8c8c',
   },
   vip_1: {
     tier: 'vip_1',
     name: 'VIP 1 (Solo Knight)',
-    priceMonthly: 5,
+    price: 5,
+    billing: 'monthly_usd',
+    priceLabel: '$5/mo',
     perks: ['Free premium avatars', 'Solo tournament sign-ups ($25)', 'Global chat badges'],
     color: '#3498db',
   },
   vip_2: {
     tier: 'vip_2',
-    name: 'VIP 2 (Guild Leader)',
-    priceMonthly: 30,
+    name: 'Guild Packet',
+    price: 30,
+    billing: 'one_time_coins',
+    priceLabel: '30 Coins (one-time)',
     perks: ['Guild creation (200 members)', 'Guild tournament roster sign-ups', 'Custom guild banners ($50/mo)', 'Priority queue status'],
     color: '#e67e22',
   },
   vip_3: {
     tier: 'vip_3',
-    name: 'VIP 3 (Guild Immortality)',
-    priceMonthly: 300,
+    name: '1-Year Immortal Packet',
+    price: 300,
+    billing: 'yearly_coins',
+    priceLabel: '300 Coins (1 year)',
     perks: [
       'Whole guild "Immortal" status',
       'Healers, Queens & Generals can revive up to 5x total',

@@ -296,7 +296,8 @@ CREATE TABLE IF NOT EXISTS public.coin_transactions (
 
 CREATE INDEX IF NOT EXISTS idx_coin_transactions_user_id ON public.coin_transactions(user_id, created_at DESC);
 
--- VIP Subscriptions: Free, VIP 1 ($5/mo), VIP 2 ($30/mo), VIP 3 ($300/mo guild immortality)
+-- VIP tiers: Free, VIP 1 ($5/mo), vip_2 = Guild Packet (30 coins, one-time),
+-- vip_3 = 1-Year Immortal Packet (300 coins, expires_at = purchase + 1 year)
 CREATE TABLE IF NOT EXISTS public.user_vip_subscriptions (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
@@ -320,8 +321,8 @@ CREATE TABLE IF NOT EXISTS public.guilds (
   name TEXT UNIQUE NOT NULL,
   tag TEXT UNIQUE NOT NULL,
   leader_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
-  vip_tier public.vip_tier NOT NULL DEFAULT 'vip_2', -- Guild creation requires VIP 2 ($30/mo)
-  is_vip3_immortal BOOLEAN NOT NULL DEFAULT FALSE,   -- $300/mo guild immortality status
+  vip_tier public.vip_tier NOT NULL DEFAULT 'vip_2', -- Guild creation requires the Guild Packet
+  is_vip3_immortal BOOLEAN NOT NULL DEFAULT FALSE,   -- 1-Year Immortal Packet status
   vip3_expires_at TIMESTAMPTZ,
   banner_url TEXT DEFAULT 'https://images.unsplash.com/photo-1579783902614-a3fb3927b675?auto=format&fit=crop&w=400&q=80',
   banner_active BOOLEAN NOT NULL DEFAULT FALSE,      -- Banners cost an additional $50/mo

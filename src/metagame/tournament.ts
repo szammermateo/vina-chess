@@ -130,7 +130,7 @@ export function renderTournamentHub(container: HTMLElement) {
                 <li>Guild leader signs up up to 20 tournament roster spots</li>
                 <li>Current spots unlocked: <strong>${guild ? guild.rosterSpotsCount : 0} / 20</strong></li>
                 <li>Guild leaders get 5 challenges/day; members get 3/day</li>
-                <li>Requires <strong>VIP 2 ($30/mo)</strong> or higher</li>
+                <li>Requires the <strong>Guild Packet (30 Coins)</strong> or Immortal Packet</li>
               </ul>
               <div class="roster-add-row">
                 ${

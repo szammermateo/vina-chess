@@ -78,17 +78,17 @@ export function renderMonetizationStore(container: HTMLElement) {
             <span class="cp-price">$100 USD</span>
             <span class="cp-tag">Guild Starter Pack</span>
           </button>
-          <button class="coin-pack-btn" data-coins="300">
-            <span class="cp-amount">300 Coins</span>
-            <span class="cp-price">$300 USD</span>
-            <span class="cp-tag">VIP 3 Immortal Pack</span>
+          <button class="coin-pack-btn" data-coins="200">
+            <span class="cp-amount">200 Coins</span>
+            <span class="cp-price">$200 USD</span>
+            <span class="cp-tag">Immortal Pack</span>
           </button>
         </div>
       </div>
 
       <!-- VIP Tier Subscriptions -->
       <div class="vip-tiers-section">
-        <h3>💎 VIP Subscriptions & Immortality Status</h3>
+        <h3>💎 VIP & Guild Packets</h3>
         <p class="section-sub">Upgrade your battle standing, unlock tournament sign-ups, and bless your guild with Immortality.</p>
 
         <div class="vip-cards-grid">
@@ -123,29 +123,30 @@ export function renderMonetizationStore(container: HTMLElement) {
             </button>
           </div>
 
-          <!-- VIP 2 -->
+          <!-- Guild Packet (one-time, coins only) -->
           <div class="vip-card ${user.vipTier === 'vip_2' ? 'active-vip-card' : ''}">
             <div class="vc-header">
-              <span class="vc-name">VIP 2 (Guild Leader)</span>
-              <div class="vc-price">$30 <small>/mo</small></div>
+              <span class="vc-name">Guild Packet</span>
+              <div class="vc-price">30 Coins <small>one-time</small></div>
             </div>
             <ul class="vc-perks">
               <li>🏰 Guild creation (up to 200 members)</li>
               <li>🛡️ Guild tournament roster sign-ups</li>
               <li>🚩 Custom guild banners unlocked ($50/mo)</li>
+              <li>Permanent unlock — no monthly fee</li>
               <li>Includes all VIP 1 perks</li>
             </ul>
             <button class="btn btn-primary full-width btn-upgrade-vip" data-tier="vip_2" ${user.vipTier === 'vip_2' || user.vipTier === 'vip_3' ? 'disabled' : ''}>
-              ${user.vipTier === 'vip_2' ? 'Current Tier' : 'Upgrade for $30/mo'}
+              ${user.vipTier === 'vip_2' ? 'Owned' : 'Buy for 30 Coins'}
             </button>
           </div>
 
-          <!-- VIP 3 Immortality -->
+          <!-- 1-Year Immortal Packet (coins only) -->
           <div class="vip-card immortal-card ${user.vipTier === 'vip_3' ? 'active-vip-card' : ''}">
             <div class="immortal-glow-badge">✨ IMMORTALITY BLESSING</div>
             <div class="vc-header">
-              <span class="vc-name">VIP 3 (Guild Immortality)</span>
-              <div class="vc-price">$300 <small>/mo (Whole Guild)</small></div>
+              <span class="vc-name">1-Year Immortal Packet</span>
+              <div class="vc-price">300 Coins <small>/ 1 year (Whole Guild)</small></div>
             </div>
             <ul class="vc-perks">
               <li>🌟 <strong>Grants "Immortal" status to the entire guild!</strong></li>
@@ -154,7 +155,7 @@ export function renderMonetizationStore(container: HTMLElement) {
               <li>Valid for all non-ranged games & territory wars</li>
             </ul>
             <button class="btn btn-gold full-width btn-upgrade-vip" data-tier="vip_3" ${user.vipTier === 'vip_3' ? 'disabled' : ''}>
-              ${user.vipTier === 'vip_3' ? 'Active Guild Immortality' : 'Ascend to VIP 3 ($300/mo)'}
+              ${user.vipTier === 'vip_3' ? 'Active Guild Immortality' : 'Buy for 300 Coins'}
             </button>
           </div>
         </div>
@@ -170,10 +171,10 @@ export function renderMonetizationStore(container: HTMLElement) {
           <div class="ability-card">
             <div class="ac-icon">⌚</div>
             <h4>Rolex</h4>
-            <div class="ac-price">$20 USD <small>(20 Coins)</small></div>
+            <div class="ac-price">20 Coins <small>20 uses</small></div>
             <p class="ac-desc">Pauses the game for 10 minutes. Max 30 uses overall, max 2 uses per game.</p>
             <div class="ac-footer">
-              <button class="btn btn-sm btn-primary btn-buy-ability" data-item="rolex">Buy 20 Uses ($20)</button>
+              <button class="btn btn-sm btn-primary btn-buy-ability" data-item="rolex">Buy 20 Uses (20 Coins)</button>
             </div>
           </div>
 
@@ -181,10 +182,10 @@ export function renderMonetizationStore(container: HTMLElement) {
           <div class="ability-card gold-border">
             <div class="ac-icon">👑⌚</div>
             <h4>Golden Rolex</h4>
-            <div class="ac-price">$75 USD <small>(75 Coins)</small></div>
+            <div class="ac-price">75 Coins <small>20 uses</small></div>
             <p class="ac-desc">Applies to all ally members or pauses the game up to 200 times for a single player.</p>
             <div class="ac-footer">
-              <button class="btn btn-sm btn-gold btn-buy-ability" data-item="golden_rolex">Buy 20 Uses ($75)</button>
+              <button class="btn btn-sm btn-gold btn-buy-ability" data-item="golden_rolex">Buy 20 Uses (75 Coins)</button>
             </div>
           </div>
 
@@ -198,10 +199,10 @@ export function renderMonetizationStore(container: HTMLElement) {
           <div class="ability-card">
             <div class="ac-icon">🏆</div>
             <h4>Holy Grail</h4>
-            <div class="ac-price">$45 USD <small>(45 Coins)</small></div>
+            <div class="ac-price">45 Coins <small>20 uses</small></div>
             <p class="ac-desc">Revives a Queen, General, or Healer on any empty square you choose.</p>
             <div class="ac-footer">
-              <button class="btn btn-sm btn-primary btn-buy-ability" data-item="holy_grail">Buy 20 Uses ($45)</button>
+              <button class="btn btn-sm btn-primary btn-buy-ability" data-item="holy_grail">Buy 20 Uses (45 Coins)</button>
             </div>
           </div>
 
@@ -209,10 +210,10 @@ export function renderMonetizationStore(container: HTMLElement) {
           <div class="ability-card">
             <div class="ac-icon">💍</div>
             <h4>Ring of Richard the Lion Hearted</h4>
-            <div class="ac-price">$50 USD <small>(50 Coins)</small></div>
+            <div class="ac-price">50 Coins <small>20 uses</small></div>
             <p class="ac-desc">The King can summon a Queen next to him once per game (only if VIP owned and original Queen is still alive).</p>
             <div class="ac-footer">
-              <button class="btn btn-sm btn-primary btn-buy-ability" data-item="ring_of_richard">Buy 20 Uses ($50)</button>
+              <button class="btn btn-sm btn-primary btn-buy-ability" data-item="ring_of_richard">Buy 20 Uses (50 Coins)</button>
             </div>
           </div>
 
@@ -220,10 +221,10 @@ export function renderMonetizationStore(container: HTMLElement) {
           <div class="ability-card">
             <div class="ac-icon">🗡️</div>
             <h4>Sword of Justice</h4>
-            <div class="ac-price">$60 USD <small>(60 Coins)</small></div>
+            <div class="ac-price">60 Coins <small>20 uses</small></div>
             <p class="ac-desc">The Queen can strike and take down up to 2 targets per turn.</p>
             <div class="ac-footer">
-              <button class="btn btn-sm btn-primary btn-buy-ability" data-item="sword_of_justice">Buy 20 Uses ($60)</button>
+              <button class="btn btn-sm btn-primary btn-buy-ability" data-item="sword_of_justice">Buy 20 Uses (60 Coins)</button>
             </div>
           </div>
         </div>
@@ -317,7 +318,7 @@ export function renderMonetizationStore(container: HTMLElement) {
     20: '20 Coins (Minimum Pack)',
     50: '50 Coins (Solo Champion Pack)',
     100: '100 Coins (Guild Starter Pack)',
-    300: '300 Coins (VIP 3 Immortal Pack)',
+    200: '200 Coins (Immortal Pack)',
   };
 
   container.querySelectorAll('.coin-pack-btn').forEach((btn) => {
@@ -380,14 +381,21 @@ export function renderMonetizationStore(container: HTMLElement) {
       const tier = btn.getAttribute('data-tier') as VIPTier;
       const plan = VIP_PLANS[tier];
       if (!plan) return;
+      const isSubscription = plan.billing === 'monthly_usd';
       showStoreConfirmDialog({
-        title: 'Confirm VIP Subscription',
+        title: isSubscription ? 'Confirm VIP Subscription' : `Confirm ${plan.name} Purchase`,
         icon: tier === 'vip_3' ? '✨' : tier === 'vip_2' ? '👑' : '💎',
         itemName: plan.name,
-        costText: `${plan.priceMonthly} Game Coins ($${plan.priceMonthly} USD/mo)`,
+        costText: isSubscription
+          ? `${plan.price} Game Coins ($${plan.price} USD/mo)`
+          : plan.billing === 'yearly_coins'
+            ? `${plan.price} Game Coins (valid for 1 year)`
+            : `${plan.price} Game Coins (one-time)`,
         userBalance: user.gameCoins,
-        description: `Upgrading to ${plan.name} will deduct ${plan.priceMonthly} Game Coins and activate your tier privileges immediately.`,
-        confirmLabel: `Subscribe (${plan.priceMonthly} Coins)`,
+        description: isSubscription
+          ? `Upgrading to ${plan.name} will deduct ${plan.price} Game Coins and activate your tier privileges immediately.`
+          : `Buying the ${plan.name} will deduct ${plan.price} Game Coins and activate it immediately.`,
+        confirmLabel: isSubscription ? `Subscribe (${plan.price} Coins)` : `Buy (${plan.price} Coins)`,
         confirmClass: tier === 'vip_3' ? 'btn-gold' : 'btn-primary',
         onConfirm: () => {
           try {
@@ -418,7 +426,7 @@ export function renderMonetizationStore(container: HTMLElement) {
         title: 'Confirm Artifact Purchase',
         icon: info.icon,
         itemName: info.name,
-        costText: `${info.price} Game Coins ($${info.price} USD)`,
+        costText: `${info.price} Game Coins`,
         userBalance: user.gameCoins,
         description: info.desc,
         confirmLabel: `Buy (${info.price} Coins)`,

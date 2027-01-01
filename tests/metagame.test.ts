@@ -94,10 +94,10 @@ describe('Vina Chess Metagame & Rules Expansion', () => {
     const store = new MetagameStore();
     store.resetAllToFresh();
 
-    // Must have VIP 2 to create guild
-    expect(() => store.createGuild('Iron Legion', 'IRON')).toThrowError(/VIP 2/);
+    // Must own the Guild Packet to create a guild
+    expect(() => store.createGuild('Iron Legion', 'IRON')).toThrowError(/Guild Packet/);
 
-    // Deposit coins and upgrade to VIP 2
+    // Deposit coins and buy the Guild Packet (30 coins, one-time)
     store.buyCoins(50);
     store.upgradeVIPTier('vip_2');
 

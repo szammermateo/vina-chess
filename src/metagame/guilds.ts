@@ -23,7 +23,7 @@ export function renderGuildHall(container: HTMLElement) {
           <h2>No Guild Found – Create One or Join a Legion!</h2>
           <p class="ges-desc">
             You are currently an unaffiliated adventurer in the Vina Chess realm. 
-            Form a brotherhood of up to <strong>200 members</strong> to claim base territories, unlock VIP 3 Immortality, 
+            Form a brotherhood of up to <strong>200 members</strong> to claim base territories, unlock the Immortal Packet, 
             and dominate the 32 world sectors!
           </p>
         </div>
@@ -52,7 +52,7 @@ export function renderGuildHall(container: HTMLElement) {
               </div>
 
               <div class="guild-creation-rule-note">
-                🔒 <strong>Requirement:</strong> Guild creation requires <strong>VIP 2 ($30/mo)</strong> or <strong>VIP 3 ($300/mo)</strong>.
+                🔒 <strong>Requirement:</strong> Guild creation requires the <strong>Guild Packet (30 Coins, one-time)</strong> or the <strong>1-Year Immortal Packet (300 Coins)</strong>.
                 ${
                   user.vipTier === 'free' || user.vipTier === 'vip_1'
                     ? '<span class="text-gold"><br>⚠️ Your current status is ' + user.vipTier.toUpperCase() + '. You can upgrade in the VIP Store.</span>'
@@ -174,7 +174,7 @@ export function renderGuildHall(container: HTMLElement) {
       <div class="guild-header-card ${guild.isImmortalVIP3 ? 'guild-immortal-glow' : ''}">
         <div class="guild-banner-box">
           <img src="${guild.bannerUrl}" alt="${guild.name} Banner" class="guild-banner-img" />
-          ${guild.isImmortalVIP3 ? '<div class="banner-vip3-tag">✨ VIP 3 IMMORTAL GUILD</div>' : ''}
+          ${guild.isImmortalVIP3 ? '<div class="banner-vip3-tag">✨ IMMORTAL GUILD</div>' : ''}
         </div>
         <div class="guild-info-box">
           <div class="guild-tag-row">
