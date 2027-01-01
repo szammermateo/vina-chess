@@ -20,21 +20,21 @@ export const SQUARESPACE_PRODUCTS = {
     priceUSD: 50,
     sku: 'SQ5598648',
     tag: 'Solo Champion Pack',
-    url: 'https://www.undyingglory.com/shop/p/cdy9llbxx47mo3acyvhblra9dhkf1o',
+    url: 'https://www.undyingglory.com/shop/p/vina-chess-50-coins',
   },
   coins100: {
     coins: 100,
     priceUSD: 100,
     sku: 'SQ0762745',
     tag: 'Guild Starter Pack',
-    url: 'https://www.undyingglory.com/shop/p/zt2yp2xmbcz6924uxi4hui151nn4o3',
+    url: 'https://www.undyingglory.com/shop/p/vina-chess-100-coins',
   },
   coins200: {
     coins: 200,
     priceUSD: 200,
     sku: 'SQ6041449',
     tag: 'Immortal Pack',
-    url: 'https://www.undyingglory.com/shop/p/enjvco03kyciq2ugwy2rfx12vebm7k',
+    url: 'https://www.undyingglory.com/shop/p/vina-chess-200-coin',
   },
   vip1Monthly: {
     sku: 'SQ8223238',
@@ -71,26 +71,24 @@ export function renderMonetizationStore(container: HTMLElement) {
         <div class="wallet-vip-status">
           <div class="w-label">CURRENT VIP STATUS</div>
           <div class="vip-status-card vip-${user.vipTier}">
-            <span class="vip-status-icon">${
-              user.vipTier === 'free'
-                ? '🛡️'
-                : user.vipTier === 'vip_1'
-                ? '🥈'
-                : user.vipTier === 'vip_2'
-                ? '👑'
-                : '✨'
-            }</span>
+            <span class="vip-status-icon">${user.vipTier === 'free'
+      ? '🛡️'
+      : user.vipTier === 'vip_1'
+        ? '🥈'
+        : user.vipTier === 'vip_2'
+          ? '👑'
+          : '✨'
+    }</span>
             <div class="vip-status-info">
               <span class="vip-status-tier">${VIP_PLANS[user.vipTier].name}</span>
-              <span class="vip-status-sub">${
-                user.vipTier === 'free'
-                  ? 'Base Player (Upgrade Below)'
-                  : user.vipTier === 'vip_1'
-                  ? 'Solo Champion Active'
-                  : user.vipTier === 'vip_2'
-                  ? 'Guild Commander Active'
-                  : 'Guild Immortality Active'
-              }</span>
+              <span class="vip-status-sub">${user.vipTier === 'free'
+      ? 'Base Player (Upgrade Below)'
+      : user.vipTier === 'vip_1'
+        ? 'Solo Champion Active'
+        : user.vipTier === 'vip_2'
+          ? 'Guild Commander Active'
+          : 'Guild Immortality Active'
+    }</span>
             </div>
             <span class="vip-status-dot" title="Active Account Status"></span>
           </div>
@@ -112,8 +110,8 @@ export function renderMonetizationStore(container: HTMLElement) {
         </div>
         <div class="coin-packs-grid">
           ${coinPacks
-            .map(
-              (pack) => `
+      .map(
+        (pack) => `
                 <a
                   class="coin-pack-btn"
                   href="${pack.url}"
@@ -127,8 +125,8 @@ export function renderMonetizationStore(container: HTMLElement) {
                   <span class="cp-tag">${pack.tag} ↗</span>
                 </a>
               `
-            )
-            .join('')}
+      )
+      .join('')}
         </div>
       </div>
 
@@ -164,10 +162,9 @@ export function renderMonetizationStore(container: HTMLElement) {
               <li>⚔️ Solo Tournament sign-ups unlocked ($25 entry)</li>
               <li>💬 VIP 1 chat badge & priority matching</li>
             </ul>
-            ${
-              user.vipTier === 'vip_2' || user.vipTier === 'vip_3'
-                ? '<button class="btn btn-secondary full-width" disabled>Included in Tier</button>'
-                : `<a
+            ${user.vipTier === 'vip_2' || user.vipTier === 'vip_3'
+      ? '<button class="btn btn-secondary full-width" disabled>Included in Tier</button>'
+      : `<a
                     class="btn btn-primary full-width vip-external-link"
                     href="${SQUARESPACE_PRODUCTS.vip1Monthly.url}"
                     target="_blank"
@@ -176,7 +173,7 @@ export function renderMonetizationStore(container: HTMLElement) {
                   >
                     ${user.vipTier === 'vip_1' ? 'Extend VIP 1 ($5/mo) ↗' : 'Subscribe for $5/mo ↗'}
                   </a>`
-            }
+    }
           </div>
 
           <!-- Guild Packet (one-time, coins only) -->
@@ -297,16 +294,15 @@ export function renderMonetizationStore(container: HTMLElement) {
         <p class="card-desc">Redeem remaining ability uses back into real money via Webmaster wire/PayPal:</p>
 
         <div class="inventory-table-wrap">
-          ${
-            user.inventory.length === 0
-              ? `
+          ${user.inventory.length === 0
+      ? `
                 <div class="empty-list-placeholder">
                   <span class="elp-icon"><img src="/treasure-chest.svg" class="treasure-chest-emoji-lg" alt="Treasure Chest" /></span>
                   <p><strong>Your Tactical Armory is Empty!</strong></p>
                   <p class="elp-sub">Purchase tactical abilities above (Rolex, Holy Grail, Ring of Richard, Sword of Justice) to equip your army.</p>
                 </div>
               `
-              : `
+      : `
                 <table class="inventory-table">
                   <thead>
                     <tr>
@@ -319,9 +315,9 @@ export function renderMonetizationStore(container: HTMLElement) {
                   </thead>
                   <tbody>
                     ${user.inventory
-                      .map((inv) => {
-                        const redeemVal = (inv.priceUSD * (inv.remainingUses / inv.maxUses)).toFixed(2);
-                        return `
+        .map((inv) => {
+          const redeemVal = (inv.priceUSD * (inv.remainingUses / inv.maxUses)).toFixed(2);
+          return `
                           <tr>
                             <td>
                               <span class="inv-icon">${inv.icon}</span>
@@ -342,12 +338,12 @@ export function renderMonetizationStore(container: HTMLElement) {
                             </td>
                           </tr>
                         `;
-                      })
-                      .join('')}
+        })
+        .join('')}
                   </tbody>
                 </table>
               `
-          }
+    }
         </div>
       </div>
     </div>
@@ -660,21 +656,19 @@ function showStoreConfirmDialog(options: ConfirmDialogOptions) {
             <span class="sm-label">Price / Cost:</span>
             <strong class="sm-val text-gold">${options.costText}</strong>
           </div>
-          ${
-            options.userBalance !== undefined
-              ? `
+          ${options.userBalance !== undefined
+        ? `
                 <div class="sm-item-row">
                   <span class="sm-label">Your Balance:</span>
                   <span class="sm-val">${options.userBalance.toFixed(2)} Coins</span>
                 </div>
               `
-              : ''
-          }
-          ${
-            options.description
-              ? `<p class="sm-desc">${options.description}</p>`
-              : ''
-          }
+        : ''
+      }
+          ${options.description
+        ? `<p class="sm-desc">${options.description}</p>`
+        : ''
+      }
         </div>
         <div class="sm-actions">
           <button class="btn btn-outline sm-btn-cancel" type="button">Cancel</button>
