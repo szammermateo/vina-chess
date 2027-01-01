@@ -2678,6 +2678,25 @@ select#mode option {
   box-shadow: none;
 }
 
+.coin-strip-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.coin-strip-header h3 {
+  margin: 0 0 4px;
+}
+
+.coin-strip-sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-family: var(--font-numbers);
+}
+
 .coin-packs-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -2686,7 +2705,26 @@ select#mode option {
 }
 
 @media (max-width: 768px) {
-  .coin-packs-grid { grid-template-columns: repeat(2, 1fr); }
+  .coin-strip-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.coin-strip-header h3 {
+  margin: 0 0 4px;
+}
+
+.coin-strip-sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-family: var(--font-numbers);
+}
+
+.coin-packs-grid { grid-template-columns: repeat(2, 1fr); }
 }
 
 .coin-pack-btn {
@@ -2699,7 +2737,17 @@ select#mode option {
   align-items: center;
   gap: 4px;
   cursor: pointer;
+  text-decoration: none;
+  text-align: center;
   transition: all 0.15s ease;
+}
+
+.vip-external-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  text-align: center;
 }
 
 .coin-pack-btn:hover {
@@ -3810,4 +3858,93 @@ select#mode option {
 .btn-nav-signout:focus-visible {
   outline: 2px solid var(--tarnished-gold-light);
   outline-offset: 2px;
+}
+
+/* ============================================================================
+   Squarespace Order # Redemption Modal
+   ============================================================================ */
+.redeem-order-modal-card {
+  max-width: 480px;
+}
+
+.redeem-quick-shop-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.redeem-shop-chip {
+  font-family: var(--font-heading);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--tarnished-gold-light);
+  background: rgba(201, 158, 50, 0.1);
+  border: 1px solid rgba(201, 158, 50, 0.35);
+  border-radius: 5px;
+  padding: 4px 8px;
+  text-decoration: none;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.redeem-shop-chip:hover {
+  background: rgba(201, 158, 50, 0.22);
+  border-color: var(--tarnished-gold);
+  color: #fff;
+}
+
+.redeem-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 6px;
+}
+
+.redeem-input-group input {
+  width: 100%;
+  padding: 11px 13px;
+  border-radius: 6px;
+  border: 1.5px solid var(--wood-border-light);
+  background: #140c07;
+  color: var(--text-main);
+  font-family: var(--font-numbers);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.redeem-input-group input:focus {
+  outline: none;
+  border-color: var(--tarnished-gold);
+  box-shadow: 0 0 10px rgba(201, 158, 50, 0.25);
+}
+
+.redeem-order-status {
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-family: var(--font-numbers);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.redeem-order-status.is-info {
+  color: var(--parchment);
+  background: rgba(201, 158, 50, 0.12);
+  border: 1px solid rgba(201, 158, 50, 0.35);
+}
+
+.redeem-order-status.is-error {
+  color: #ffd7d7;
+  background: rgba(139, 30, 30, 0.3);
+  border: 1px solid var(--crimson-light);
+}
+
+.redeem-order-status.is-success {
+  color: #d1fae5;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid #10b981;
+}
+
+.redeem-order-status[hidden] {
+  display: none;
 }

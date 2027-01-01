@@ -1,13 +1,55 @@
 // ============================================================================
 // Monetization, VIP Subscriptions, Abilities Store & Webmaster Cashout
-// (With Empty State Protection for User Armory Inventory)
+// (Squarespace Checkout Integration + Order # Redemption + Armory Inventory)
 // ============================================================================
 
+import { supabase } from '../lib/supabase';
 import { metagame } from './store';
 import { VIPTier, VIP_PLANS } from './types';
 
+export const SQUARESPACE_PRODUCTS = {
+  coins20: {
+    coins: 20,
+    priceUSD: 20,
+    sku: 'SQ3528955',
+    tag: 'Minimum Pack',
+    url: 'https://www.undyingglory.com/shop/p/vina-chess-20-coin',
+  },
+  coins50: {
+    coins: 50,
+    priceUSD: 50,
+    sku: 'SQ5598648',
+    tag: 'Solo Champion Pack',
+    url: 'https://www.undyingglory.com/shop/p/cdy9llbxx47mo3acyvhblra9dhkf1o',
+  },
+  coins100: {
+    coins: 100,
+    priceUSD: 100,
+    sku: 'SQ0762745',
+    tag: 'Guild Starter Pack',
+    url: 'https://www.undyingglory.com/shop/p/zt2yp2xmbcz6924uxi4hui151nn4o3',
+  },
+  coins200: {
+    coins: 200,
+    priceUSD: 200,
+    sku: 'SQ6041449',
+    tag: 'Immortal Pack',
+    url: 'https://www.undyingglory.com/shop/p/enjvco03kyciq2ugwy2rfx12vebm7k',
+  },
+  vip1Monthly: {
+    sku: 'SQ8223238',
+    url: 'https://www.undyingglory.com/shop/p/vina-chess-vip-1-month-subscription',
+  },
+} as const;
+
 export function renderMonetizationStore(container: HTMLElement) {
   const user = metagame.getUser();
+  const coinPacks = [
+    SQUARESPACE_PRODUCTS.coins20,
+    SQUARESPACE_PRODUCTS.coins50,
+    SQUARESPACE_PRODUCTS.coins100,
+    SQUARESPACE_PRODUCTS.coins200,
+  ];
 
   container.innerHTML = `
     <div class="monetization-store-container">
@@ -54,39 +96,43 @@ export function renderMonetizationStore(container: HTMLElement) {
           </div>
         </div>
         <div class="wallet-actions">
-          <button class="btn btn-gold" id="btn-quick-buy-coins">➕ Deposit Coins ($1 = 1 Coin)</button>
-          <button class="btn btn-outline btn-xs" id="btn-reset-coins" style="font-size: 11px;">🔄 Reset Coins to 0</button>
+          <button class="btn btn-gold" id="btn-quick-buy-coins" type="button">➕ Deposit Coins</button>
+          <button class="btn btn-primary" id="btn-redeem-order" type="button">🧾 Redeem Order #</button>
         </div>
       </div>
 
-      <!-- Coin Purchase Modal / Quick Buy Strip -->
-      <div class="card coin-buy-strip">
-        <h3>🪙 Buy Game Coins ($1 USD = 1 Coin &bull; Min Purchase: 20 Coins)</h3>
+      <!-- Squarespace Coin Purchase Strip -->
+      <div class="card coin-buy-strip" id="coin-buy-strip">
+        <div class="coin-strip-header">
+          <div>
+            <h3>🪙 Buy Game Coins ($1 USD = 1 Coin &bull; Min Purchase: 20 Coins)</h3>
+            <p class="coin-strip-sub">Select a coin package below to complete checkout in a new tab, then click <strong>Redeem Order #</strong> to claim your coins.</p>
+          </div>
+          <button class="btn btn-sm btn-outline" id="btn-strip-redeem-order" type="button">🧾 Redeem Order #</button>
+        </div>
         <div class="coin-packs-grid">
-          <button class="coin-pack-btn" data-coins="20">
-            <span class="cp-amount">20 Coins</span>
-            <span class="cp-price">$20 USD</span>
-            <span class="cp-tag">Minimum Pack</span>
-          </button>
-          <button class="coin-pack-btn" data-coins="50">
-            <span class="cp-amount">50 Coins</span>
-            <span class="cp-price">$50 USD</span>
-            <span class="cp-tag">Solo Champion Pack</span>
-          </button>
-          <button class="coin-pack-btn" data-coins="100">
-            <span class="cp-amount">100 Coins</span>
-            <span class="cp-price">$100 USD</span>
-            <span class="cp-tag">Guild Starter Pack</span>
-          </button>
-          <button class="coin-pack-btn" data-coins="200">
-            <span class="cp-amount">200 Coins</span>
-            <span class="cp-price">$200 USD</span>
-            <span class="cp-tag">Immortal Pack</span>
-          </button>
+          ${coinPacks
+            .map(
+              (pack) => `
+                <a
+                  class="coin-pack-btn"
+                  href="${pack.url}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-coins="${pack.coins}"
+                  data-sku="${pack.sku}"
+                >
+                  <span class="cp-amount">${pack.coins} Coins</span>
+                  <span class="cp-price">$${pack.priceUSD} USD</span>
+                  <span class="cp-tag">${pack.tag} ↗</span>
+                </a>
+              `
+            )
+            .join('')}
         </div>
       </div>
 
-      <!-- VIP Tier Subscriptions -->
+      <!-- VIP & Guild Packets -->
       <div class="vip-tiers-section">
         <h3>💎 VIP & Guild Packets</h3>
         <p class="section-sub">Upgrade your battle standing, unlock tournament sign-ups, and bless your guild with Immortality.</p>
@@ -107,7 +153,7 @@ export function renderMonetizationStore(container: HTMLElement) {
             ${user.vipTier === 'free' ? '<button class="btn btn-secondary full-width" disabled>Current Tier</button>' : ''}
           </div>
 
-          <!-- VIP 1 -->
+          <!-- VIP 1 (Squarespace 1-Month Subscription) -->
           <div class="vip-card ${user.vipTier === 'vip_1' ? 'active-vip-card' : ''}">
             <div class="vc-header">
               <span class="vc-name">VIP 1 (Solo Knight)</span>
@@ -118,9 +164,19 @@ export function renderMonetizationStore(container: HTMLElement) {
               <li>⚔️ Solo Tournament sign-ups unlocked ($25 entry)</li>
               <li>💬 VIP 1 chat badge & priority matching</li>
             </ul>
-            <button class="btn btn-primary full-width btn-upgrade-vip" data-tier="vip_1" ${user.vipTier === 'vip_1' || user.vipTier === 'vip_2' || user.vipTier === 'vip_3' ? 'disabled' : ''}>
-              ${user.vipTier === 'vip_1' ? 'Current Tier' : 'Upgrade for $5/mo'}
-            </button>
+            ${
+              user.vipTier === 'vip_2' || user.vipTier === 'vip_3'
+                ? '<button class="btn btn-secondary full-width" disabled>Included in Tier</button>'
+                : `<a
+                    class="btn btn-primary full-width vip-external-link"
+                    href="${SQUARESPACE_PRODUCTS.vip1Monthly.url}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-sku="${SQUARESPACE_PRODUCTS.vip1Monthly.sku}"
+                  >
+                    ${user.vipTier === 'vip_1' ? 'Extend VIP 1 ($5/mo) ↗' : 'Subscribe for $5/mo ↗'}
+                  </a>`
+            }
           </div>
 
           <!-- Guild Packet (one-time, coins only) -->
@@ -189,12 +245,14 @@ export function renderMonetizationStore(container: HTMLElement) {
             </div>
           </div>
 
+          <!-- Queen Before King -->
           <div class="ability-card gold-border">
             <div class="ac-icon">♛</div><h4>Queen Before King</h4>
             <div class="ac-price">60 Coins <small>20 matches</small></div>
             <p class="ac-desc">Non-ranked matches only. Pair with Rolex or Golden Rolex in your two-item inventory. Your King cannot be killed while your Queen lives. One use per enabled match. Ranked matches prohibit this item.</p>
             <button class="btn btn-sm btn-gold btn-buy-ability" data-item="queen_before_king">Buy 20 Uses (60 Coins)</button>
           </div>
+
           <!-- Holy Grail -->
           <div class="ability-card">
             <div class="ac-icon">🏆</div>
@@ -295,87 +353,20 @@ export function renderMonetizationStore(container: HTMLElement) {
     </div>
   `;
 
-  // Reset coins to 0
-  container.querySelector('#btn-reset-coins')?.addEventListener('click', () => {
-    showStoreConfirmDialog({
-      title: 'Reset Balance to 0',
-      icon: '🔄',
-      itemName: 'Account Game Coins',
-      costText: 'Free (Testing Reset)',
-      userBalance: user.gameCoins,
-      description: 'Are you sure you want to clear your coin balance back to 0.00 Coins?',
-      confirmLabel: 'Clear to 0.00',
-      confirmClass: 'btn-danger',
-      onConfirm: () => {
-        metagame.resetCoins();
-        renderMonetizationStore(container);
-      },
-    });
+  // "+ Deposit Coins" opens the Deposit & Redeem Order # modal (with direct Squarespace links + Order # field)
+  container.querySelector('#btn-quick-buy-coins')?.addEventListener('click', () => {
+    showRedeemOrderModal(container);
   });
 
-  // Attach coin buy handlers with confirmation
-  const coinPackLabels: Record<number, string> = {
-    20: '20 Coins (Minimum Pack)',
-    50: '50 Coins (Solo Champion Pack)',
-    100: '100 Coins (Guild Starter Pack)',
-    200: '200 Coins (Immortal Pack)',
-  };
-
-  container.querySelectorAll('.coin-pack-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const amount = Number(btn.getAttribute('data-coins')!);
-      const packName = coinPackLabels[amount] || `${amount} Game Coins`;
-      showStoreConfirmDialog({
-        title: 'Confirm Coin Deposit',
-        icon: '🪙',
-        itemName: packName,
-        costText: `$${amount} USD`,
-        userBalance: user.gameCoins,
-        description: `This purchase will deposit ${amount} Game Coins ($${amount} USD) into your account balance.`,
-        confirmLabel: `Deposit ${amount} Coins`,
-        confirmClass: 'btn-gold',
-        onConfirm: () => {
-          try {
-            metagame.buyCoins(amount);
-            renderMonetizationStore(container);
-          } catch (err: any) {
-            alert(err.message);
-          }
-        },
-      });
-    });
+  container.querySelector('#btn-redeem-order')?.addEventListener('click', () => {
+    showRedeemOrderModal(container);
   });
 
-  const quickBuyBtn = container.querySelector('#btn-quick-buy-coins');
-  quickBuyBtn?.addEventListener('click', () => {
-    const input = prompt('Enter Game Coins to purchase ($1 = 1 coin, min 20):', '50');
-    if (!input) return;
-    const num = Number(input);
-    if (isNaN(num) || num < 20) {
-      alert('Minimum coin deposit is 20 coins ($20 USD).');
-      return;
-    }
-    showStoreConfirmDialog({
-      title: 'Confirm Custom Coin Deposit',
-      icon: '🪙',
-      itemName: `${num} Game Coins`,
-      costText: `$${num} USD`,
-      userBalance: user.gameCoins,
-      description: `Confirm depositing ${num} Game Coins ($${num} USD) into your balance.`,
-      confirmLabel: `Deposit ${num} Coins`,
-      confirmClass: 'btn-gold',
-      onConfirm: () => {
-        try {
-          metagame.buyCoins(num);
-          renderMonetizationStore(container);
-        } catch (err: any) {
-          alert(err.message);
-        }
-      },
-    });
+  container.querySelector('#btn-strip-redeem-order')?.addEventListener('click', () => {
+    showRedeemOrderModal(container);
   });
 
-  // Attach VIP Upgrade handlers with confirmation
+  // Attach coin-based Packet purchase handlers (Guild Packet & 1-Year Immortal Packet)
   container.querySelectorAll('.btn-upgrade-vip').forEach((btn) => {
     btn.addEventListener('click', () => {
       const tier = btn.getAttribute('data-tier') as VIPTier;
@@ -413,6 +404,12 @@ export function renderMonetizationStore(container: HTMLElement) {
   const abilityDetails: Record<string, { name: string; price: number; icon: string; desc: string }> = {
     rolex: { name: 'Rolex Watch (20 Uses)', price: 20, icon: '⌚', desc: 'Pauses game for 10 minutes. Usable up to 20 times.' },
     golden_rolex: { name: 'Golden Rolex (20 Uses)', price: 75, icon: '👑⌚', desc: 'Applies to all ally members or pauses up to 200 times.' },
+    queen_before_king: {
+      name: 'Queen Before King (20 Matches)',
+      price: 60,
+      icon: '♛',
+      desc: 'Non-ranked matches only. Pair with Rolex or Golden Rolex. Your King cannot be killed while your Queen lives.',
+    },
     holy_grail: { name: 'Holy Grail (20 Uses)', price: 45, icon: '🏆', desc: 'Revives Queen, General, or Healer on any empty square.' },
     ring_of_richard: { name: 'Ring of Richard the Lion Hearted (20 Uses)', price: 50, icon: '💍', desc: 'King summons Queen adjacent once per game.' },
     sword_of_justice: { name: 'Sword of Justice (20 Uses)', price: 60, icon: '🗡️', desc: 'Queen takes down up to 2 targets per turn.' },
@@ -462,6 +459,171 @@ export function renderMonetizationStore(container: HTMLElement) {
         alert(err.message);
       }
     });
+  });
+}
+
+function showRedeemOrderModal(container: HTMLElement) {
+  document.querySelectorAll('.store-modal-overlay').forEach((el) => el.remove());
+
+  const overlay = document.createElement('div');
+  overlay.className = 'store-modal-overlay';
+  overlay.innerHTML = `
+    <div class="store-modal-card redeem-order-modal-card" role="dialog" aria-modal="true" aria-labelledby="redeem-modal-title">
+      <div class="sm-header">
+        <span class="sm-icon">🧾</span>
+        <h3 id="redeem-modal-title">Redeem Squarespace Order #</h3>
+      </div>
+
+      <form id="form-redeem-squarespace" class="redeem-order-form">
+        <div class="sm-body">
+          <p class="sm-desc">
+            Purchase a Coin Pack or VIP 1 Subscription in our official store, then paste the <strong>Order Number</strong> from your receipt or confirmation email below.
+          </p>
+
+          <div class="redeem-quick-shop-links">
+            <a href="${SQUARESPACE_PRODUCTS.coins20.url}" target="_blank" rel="noopener noreferrer" class="redeem-shop-chip">20 Coins ↗</a>
+            <a href="${SQUARESPACE_PRODUCTS.coins50.url}" target="_blank" rel="noopener noreferrer" class="redeem-shop-chip">50 Coins ↗</a>
+            <a href="${SQUARESPACE_PRODUCTS.coins100.url}" target="_blank" rel="noopener noreferrer" class="redeem-shop-chip">100 Coins ↗</a>
+            <a href="${SQUARESPACE_PRODUCTS.coins200.url}" target="_blank" rel="noopener noreferrer" class="redeem-shop-chip">200 Coins ↗</a>
+            <a href="${SQUARESPACE_PRODUCTS.vip1Monthly.url}" target="_blank" rel="noopener noreferrer" class="redeem-shop-chip">VIP 1 ($5/mo) ↗</a>
+          </div>
+
+          <label class="redeem-input-group" for="sq-order-number-input">
+            <span class="sm-label">SQUARESPACE ORDER NUMBER</span>
+            <input
+              id="sq-order-number-input"
+              name="orderNumber"
+              type="text"
+              placeholder="e.g. 00124 or #00124"
+              autocomplete="off"
+              maxlength="64"
+              required
+            />
+          </label>
+
+          <p id="redeem-order-status" class="redeem-order-status" role="status" aria-live="polite" hidden></p>
+        </div>
+
+        <div class="sm-actions">
+          <button class="btn btn-outline sm-btn-cancel" type="button">Close</button>
+          <button class="btn btn-gold" id="btn-submit-redeem-order" type="submit">Redeem Order</button>
+        </div>
+      </form>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+
+  const form = overlay.querySelector<HTMLFormElement>('#form-redeem-squarespace')!;
+  const input = overlay.querySelector<HTMLInputElement>('#sq-order-number-input')!;
+  const statusEl = overlay.querySelector<HTMLElement>('#redeem-order-status')!;
+  const submitBtn = overlay.querySelector<HTMLButtonElement>('#btn-submit-redeem-order')!;
+  const cancelBtn = overlay.querySelector<HTMLButtonElement>('.sm-btn-cancel')!;
+
+  let isSubmitting = false;
+
+  const setStatus = (message: string, variant: 'info' | 'error' | 'success') => {
+    statusEl.hidden = false;
+    statusEl.textContent = message;
+    statusEl.className = `redeem-order-status is-${variant}`;
+  };
+
+  const close = () => {
+    if (isSubmitting) return;
+    window.removeEventListener('keydown', onKey);
+    overlay.remove();
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      close();
+    }
+  };
+  window.addEventListener('keydown', onKey);
+
+  cancelBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    close();
+  });
+
+  overlay.querySelector('.store-modal-card')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+  });
+
+  overlay.addEventListener('click', () => {
+    close();
+  });
+
+  input.focus();
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+
+    const orderNumber = input.value.trim();
+    if (!orderNumber) {
+      setStatus('Please enter your Squarespace Order Number.', 'error');
+      input.focus();
+      return;
+    }
+
+    if (!supabase) {
+      setStatus('Supabase is not configured. Check your environment settings.', 'error');
+      return;
+    }
+
+    isSubmitting = true;
+    submitBtn.disabled = true;
+    cancelBtn.disabled = true;
+    submitBtn.textContent = 'Verifying Order…';
+    setStatus('Verifying your order with Squarespace…', 'info');
+
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+
+      if (!accessToken) {
+        setStatus('Your session has expired. Please sign in again to redeem your order.', 'error');
+        return;
+      }
+
+      const response = await fetch('/api/redeem-squarespace', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ orderNumber }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+      } | null;
+
+      if (!response.ok || !payload?.ok) {
+        const errorMsg =
+          payload?.error || `Could not redeem order (HTTP ${response.status}). Please try again.`;
+        setStatus(errorMsg, 'error');
+        return;
+      }
+
+      await metagame.hydrateFromSupabase();
+      renderMonetizationStore(container);
+
+      setStatus(payload.message || 'Order redeemed! Your balance and VIP status have been updated.', 'success');
+      input.value = '';
+      cancelBtn.textContent = 'Done';
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Network error while redeeming order. Please try again.';
+      setStatus(msg, 'error');
+    } finally {
+      isSubmitting = false;
+      submitBtn.disabled = false;
+      cancelBtn.disabled = false;
+      submitBtn.textContent = 'Redeem Order';
+    }
   });
 }
 

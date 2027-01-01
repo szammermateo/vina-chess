@@ -95,6 +95,7 @@ DO $$ BEGIN
   CREATE TYPE public.gift_ability_type AS ENUM (
     'rolex',
     'golden_rolex',
+    'queen_before_king',
     'holy_grail',
     'ring_of_richard',
     'sword_of_justice',
@@ -102,6 +103,8 @@ DO $$ BEGIN
     'spectator_crown'
   );
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+ALTER TYPE public.gift_ability_type ADD VALUE IF NOT EXISTS 'queen_before_king';
 
 -- Guild 12-Rank Hierarchy (Rank 1: Pikeman to Rank 12: King)
 -- Rank 4 (squad_leader) and above are classified as 'Elite Members'
@@ -145,6 +148,7 @@ DECLARE
   specs TEXT[][] := ARRAY[
     ARRAY['wallets',                     'user_id',            'CASCADE'],
     ARRAY['coin_transactions',           'user_id',            'CASCADE'],
+    ARRAY['payment_transactions',        'user_id',            'CASCADE'],
     ARRAY['user_vip_subscriptions',      'user_id',            'CASCADE'],
     ARRAY['guilds',                      'leader_id',          'CASCADE'],
     ARRAY['guild_members',               'user_id',            'CASCADE'],
@@ -295,6 +299,25 @@ CREATE TABLE IF NOT EXISTS public.coin_transactions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_coin_transactions_user_id ON public.coin_transactions(user_id, created_at DESC);
+
+-- Squarespace Commerce Order Redemptions (idempotency & audit log; written only by service_role)
+CREATE TABLE IF NOT EXISTS public.payment_transactions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  squarespace_order_id TEXT UNIQUE NOT NULL,
+  squarespace_order_number TEXT NOT NULL,
+  user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  customer_email TEXT,
+  skus JSONB NOT NULL DEFAULT '[]'::jsonb,
+  coins_granted NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (coins_granted >= 0),
+  vip_days_granted INT NOT NULL DEFAULT 0 CHECK (vip_days_granted >= 0),
+  amount_total NUMERIC(12, 2),
+  currency TEXT NOT NULL DEFAULT 'USD',
+  is_test_order BOOLEAN NOT NULL DEFAULT FALSE,
+  redeemed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_payment_transactions_user_id
+  ON public.payment_transactions(user_id, redeemed_at DESC);
 
 -- VIP tiers: Free, VIP 1 ($5/mo), vip_2 = Guild Packet (30 coins, one-time),
 -- vip_3 = 1-Year Immortal Packet (300 coins, expires_at = purchase + 1 year)
@@ -909,6 +932,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authentic
 GRANT SELECT ON public.public_profiles TO authenticated;
 -- profile_directory is read-only for clients (written only by the sync trigger)
 REVOKE INSERT, UPDATE, DELETE ON public.profile_directory FROM authenticated;
+-- payment_transactions is written exclusively by /api/redeem-squarespace (service_role)
+REVOKE INSERT, UPDATE, DELETE ON public.payment_transactions FROM anon, authenticated;
 REVOKE ALL ON public.public_profiles FROM anon;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
 
@@ -940,6 +965,7 @@ DECLARE
     'profile_directory',
     'wallets',
     'coin_transactions',
+    'payment_transactions',
     'user_vip_subscriptions',
     'guilds',
     'guild_members',
@@ -997,6 +1023,13 @@ DROP POLICY IF EXISTS "coin_transactions_insert_own" ON public.coin_transactions
 CREATE POLICY "coin_transactions_insert_own" ON public.coin_transactions
   FOR INSERT TO authenticated
   WITH CHECK (auth.uid() = user_id);
+
+-- Squarespace payment redemptions: players may only view their own redeemed orders;
+-- inserts/updates are restricted to service_role via /api/redeem-squarespace.
+DROP POLICY IF EXISTS "payment_transactions_select_own" ON public.payment_transactions;
+CREATE POLICY "payment_transactions_select_own" ON public.payment_transactions
+  FOR SELECT TO authenticated
+  USING (auth.uid() = user_id);
 
 -- VIP Status: players can only read/create/update their own VIP subscriptions
 DROP POLICY IF EXISTS "vip_subscriptions_select_own" ON public.user_vip_subscriptions;

@@ -1,13 +1,26 @@
 import { resolve } from 'node:path';
+import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { handleRedeemSquarespace } from './api/redeem-squarespace';
 import { service } from './server/service.mjs';
 
 function mount(server: any) {
+  const mode = server.config?.mode || 'development';
+  const envDir = server.config?.envDir || process.cwd();
+  const localEnv = loadEnv(mode, envDir, '');
+  const mergedEnv = { ...localEnv, ...process.env };
+
   const league = service();
   server.httpServer?.once('close', () => league.close());
   server.middlewares.use((req: any, res: any, next: () => void) => {
-    if (req.url?.split('?')[0] === '/api/tournament') void league.handler(req, res);
-    else next();
+    const pathname = req.url?.split('?')[0];
+    if (pathname === '/api/tournament') {
+      void league.handler(req, res);
+    } else if (pathname === '/api/redeem-squarespace') {
+      void handleRedeemSquarespace(req, res, { env: mergedEnv });
+    } else {
+      next();
+    }
   });
 }
 

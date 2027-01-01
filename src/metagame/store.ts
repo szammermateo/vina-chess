@@ -221,6 +221,7 @@ export class MetagameStore {
         }));
       }
 
+      this.saveToStorage();
       this.notify();
     } catch (err: any) {
       console.warn('[Supabase hydrate failed]', err?.message ?? err);
